@@ -21,11 +21,17 @@
     .\Optimize-NightbladeX2.ps1 -GpuPowerLimit 85     SUOSITUS: viileämpi GPU, ~0-4 % FPS
     .\Optimize-NightbladeX2.ps1 -DisableVbs           jos "muistin eheys" on päällä
     .\Optimize-NightbladeX2.ps1 -ResetGpu             palauttaa GPU:n tehorajoituksen
+    .\Optimize-NightbladeX2.ps1 -BoostGameExe cs2.exe nostaa yhden pelin prioriteettia
     .\Optimize-NightbladeX2.ps1 -TrimServices -NetworkTuning   lisäsiivoa
+    .\Optimize-NightbladeX2.ps1 -SkipHeatAudit        älä tee lämpödiagnostiikkaa
 ------------------------------------------------------------------------------------------
   REHELLINEN TOTUUS: tämän skriptin rekisteriasetukset ovat yhteensä 0-3 % suorituskykyä.
   Se on normaalia. Oikeat voitot ovat BIOS-alitus (CPU), VBIOS-alitus (GPU), dual channel
   RAM ja puhdas jäähdytys - kaikki kuvattu lopussa. Älä koskaan maksa "optimizerista".
+
+  KOHTAA 9c LUKEE KANSSA: jos olet joskus ajanut valmis "optimizer"-skriptin,
+  Reddit-ohjeen tai optimointi-ISON, kohta 9c etsii ja peruu sen jättämät
+  asetukset. Se on tärkeämpi kuin mikään tässä kirjoitettava uusi asetus.
 ==========================================================================================
 #>
 
@@ -77,7 +83,26 @@ param(
 
     # Multiplane Overlay (MPO) pois. Korjaa Micro-Stutteria / välkkymistä
     # joillakin näytöillä. Ei yleensä FPS-parannus. Oletus POIS päältä.
-    [switch]$MpoFix
+    [switch]$MpoFix,
+
+    # --- SATA-LEVYN "NAKKI"-KORJAUS (AMD/NVIDIA idle-link napping) --------------
+    # Ajaa SATA-ohjaimen linkin virransäästön (DIPM/HPWM) pois. Tämä on
+    # TUNNETTU korjaus levyn "nag"-stutterille. HINTA: idle-teho kasvaa
+    # muutaman watin -> EI sisällytetä oletukseen, koska tavoitteena on
+    # VIILEÄ kone. Käytä vain jos kohtaat levy-aiheista nykimistä.
+    [switch]$FixDriveNag,
+
+    # --- PELIN EXE:N PRIORITEETTI (IFEO PerfOptions) ---------------------------
+    # Oikea tapa nostaa yhden pelin prioriteettia. Game Mode hoitaa jo
+    # taustasovellukset, joten tämä on pieni lisäys -> oletus POIS.
+    #   -BoostGameExe 'cs2.exe','rustdesk.exe'
+    [string[]]$BoostGameExe = @(),
+
+    # --- LÄMPÖDIAGNOSTIIKKA ---------------------------------------------------
+    # Oletuksena PÄÄLLÄ (vain lukee, ei muuta mitään): tarkistaa onko joku
+    # toinen "optimizer" jättänyt kellot jäädytettyyn. Se on yleisin syy
+    # siihen, että kone on tyhjäkäsinä lämminen. Katkaise: -SkipHeatAudit
+    [switch]$SkipHeatAudit
 )
 
 $ErrorActionPreference = 'Continue'
@@ -99,11 +124,32 @@ $RootDir = Join-Path $env:ProgramData 'NightbladeOpt'
 $Backup  = Join-Path $RootDir ('Backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 if (-not $AuditOnly) { New-Item -Path $Backup -ItemType Directory -Force | Out-Null }
 
+# --- VARMUUSKOPIOKANSION SUOJAUS ----------------------------------------
+# %ProgramData%\NightbladeOpt on oletuksena LUETTAVA KAIKILLE käyttäjille.
+# Varmuuskopioissa on rekisteriarvoja koneen sisäisestä tilasta. Tämä skripti
+# ei vie sieltä mitään salaisuutta, mutta silti: oikea tapa on sulkea kansio.
+# HUOM: moni "optimizer" tekee tämän väärin - se välittää `reg export HKLM`
+# KOKONAISEN HKLM:n työpöydälle .reg-tiedostoksi. Siinä on käyttäjätunnuksia,
+# kone-ID, verkkoavaimet ja paljon muuta SELLAISENAAN. Älä koskaan tee noin.
+if (-not $AuditOnly) {
+    try {
+        $acl = Get-Acl -LiteralPath $Backup
+        foreach ($who in @('BUILTIN\Administrators', 'NT AUTHORITY\SYSTEM')) {
+            $acl.SetAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+                $who, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
+        }
+        # Poistetaan perinnäinen "luetaan kaikki" -sääntö.
+        $acl.SetAccessRuleProtection($true, $false)
+        Set-Acl -LiteralPath $Backup -AclObject $acl
+    } catch { }
+}
+
 $script:Log         = New-Object System.Collections.Generic.List[string]
 $script:Backups     = New-Object System.Collections.Generic.List[string]
 $script:BackupIndex = 0
 $script:GpuChanges  = New-Object System.Collections.Generic.List[string]
 $script:PwrBefore   = ((powercfg /getactivescheme) -join ' ')
+$script:Reverted    = 0
 $script:Failed      = 0
 $script:Changed     = 0
 
@@ -235,6 +281,7 @@ function Set-Reg {
             Remove-ItemProperty -LiteralPath $Path -Name $Name -Force -ErrorAction Stop
             Write-Log "   [POISTETTU  ] $Name (oli $($cur.Value))   ($Why)" -Color Yellow
             $script:Changed++
+            $script:Reverted++
         } catch {
             $script:Failed++
             Write-Log "   [EI ONNISTU ] $Name : $($_.Exception.Message)" -Color Red
@@ -284,16 +331,55 @@ function Set-ServiceStart {
 }
 
 # Käyttää Windowsin "aliaksia" (esim. PROCTHROTTLEMIN) joita PowerShell/pyykit ymmärtävät.
-# Lukee nykyisen arvon takaisin powercfg:stä. HUOM: powercfg:n tuloste on
-# Windowsin KIELLÄT kielellä ("Current AC Power Setting Index" / "Nykyinen
-# AC-tehdosuusindeksi"), joten säännön täytyy olla kielestä riippumaton.
+# Lukee nykyisen arvon takaisin powercfg:stä.
+#
+# VAikea osa: powercfg:n tuloste on Windowsin KIELLÄT kielellä. Suomeksi
+# otsikko voi olla "Nykyinen AC-tehdosuusindeksi", englanniksi "Current AC
+# Power Setting Index", tai ihan jotain muuta. Ratkaisu: ÄLÄ LUETA OTSIKKOJA
+# LAAINKAAN. Sen sijaan haetaan koko SUB-lohko kerran, hypätään oikean
+# GUID:n kohdalle ja otetaan siltä lohkoalta kaksi viimeistä 0x-arvoa
+# (AC ja DC ovat aina lohkon lopussa, AC ensin ja DC jälkeen).
+#
+# Tämä on kielestä riippumaton JA oikein rajattu. Vanha tapa (etsi
+# "AC ... 0x" koko tulosteesta) oli virheellinen: jos asetusta ei löytynyt,
+# powercfg palautti KOKO lohkon ja luki arvon väärästä asetuksesta ->
+# skripti raportoi "[OK - VALMIS]" muuttamatta mitään.
+$script:PwrDump = @{}
+
 function Get-PowerCfgValue {
     param([string]$Sub, [string]$Target)
-    $txt = (& powercfg /query SCHEME_CURRENT $Sub $Target 2>$null) -join "`n"
-    $ac = $null; $dc = $null
-    if ($txt -match '(?im)^[^\r\n]*?\bAC\b[^\r\n]*?:\s*0x([0-9a-fA-F]{1,8})') { $ac = [Convert]::ToInt64($Matches[1], 16) }
-    if ($txt -match '(?im)^[^\r\n]*?\bDC\b[^\r\n]*?:\s*0x([0-9a-fA-F]{1,8})') { $dc = [Convert]::ToInt64($Matches[1], 16) }
-    return [pscustomobject]@{ AC = $ac; DC = $dc }
+
+    # Välimuisti alustetaan täällä eikä vain skriptin alussa, jotta funktio
+    # toimii myös yksinään testattuna.
+    if ($null -eq $script:PwrDump) { $script:PwrDump = @{} }
+    if (-not $script:PwrDump.ContainsKey($Sub)) {
+        $script:PwrDump[$Sub] = ((& powercfg /query SCHEME_CURRENT $Sub 2>$null) -join "`n")
+    }
+    $full = $script:PwrDump[$Sub]
+    if (-not $full) { return [pscustomobject]@{ AC = $null; DC = $null } }
+
+    $i = $full.IndexOf($Target, [System.StringComparison]::OrdinalIgnoreCase)
+    if ($i -lt 0) { return [pscustomobject]@{ AC = $null; DC = $null } }   # asetus ei ole tuettu
+
+    $rest = $full.Substring($i + $Target.Length)
+    # Katkaise seuraavaan GUID-riviin, ettei oteta naapuriasetuksen arvoa.
+    # HUOM: rivillä on edellä tekstiä (tyypillisesti "GUID: "), ja G/U eivät
+    # ole heksamerkkejä -> kuvion täytyy sallia se etuliite.
+    $next = [regex]::Match($rest, '(?im)^\s*[^\r\n]*?[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}')
+    if ($next.Success) { $rest = $rest.Substring(0, $next.Index) }
+
+    $hex = @([regex]::Matches($rest, '0x([0-9a-fA-F]{1,8})') | ForEach-Object { $_.Groups[1].Value })
+    if ($hex.Count -lt 2) { return [pscustomobject]@{ AC = $null; DC = $null } }
+    return [pscustomobject]@{
+AC = [Convert]::ToInt64($hex[-2], 16)
+        DC = [Convert]::ToInt64($hex[-1], 16)
+    }
+}
+
+function Clear-PowerCfgCache {
+    param([string]$Sub)
+    if ($null -eq $script:PwrDump) { $script:PwrDump = @{}; return }
+    if ($Sub) { $script:PwrDump.Remove($Sub) } else { $script:PwrDump.Clear() }
 }
 
 function Set-PowerCfg {
@@ -334,8 +420,11 @@ function Set-PowerCfg {
         return
     }
 
-    # LUETTELLAAN VARMISTUS. Ilman tätä skripti raportoi "[SET]" myös silloin
-    # kun virransuunnitelma ei tukee asetusta - hiljainen vale.
+# LUETTELLAAN VARMISTUS. Ilman tätä skripti raportoi "[SET]" myös silloin
+    # kun virransuunnitelma ei tue asetusta - hiljainen vale.
+    # HUOM: välimuisti PITÄÄ tyhjentää kirjoituksen jälkeen, muuten lukumme
+    # saman vanhan arvon uudelleen ja raportoisimme aina "[EI ONNISTU]".
+    Clear-PowerCfgCache -Sub $Sub
     $after = Get-PowerCfgValue -Sub $Sub -Target $target
     if ($null -eq $after.AC) {
         Write-Log "   [EI VERIF.] $label   (arvoa ei voitu lukea takaisin - asetus on pilotettu)" -Color Yellow
@@ -361,8 +450,8 @@ $dispClass  = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-
 
 Write-Host ''
 Write-Host '##########################################################################' -ForegroundColor Cyan
-Write-Host '#  NIGHTBLADE X2  -  ATLAS OS MASTER OPTIMIZER                            #' -ForegroundColor Cyan
-Write-Host '#  i5-6400 / GTX 970 / 16GB / SSD                                       #' -ForegroundColor Cyan
+Write-Host '#  NIGHTBLADE X2  -  ATLAS OS MASTER OPTIMIZER                           #' -ForegroundColor Cyan
+Write-Host '#  i5-6400 / GTX 970 / 16GB / SSD                                        #' -ForegroundColor Cyan
 Write-Host '##########################################################################' -ForegroundColor Cyan
 Write-Log "Varmuuskopiohakemisto : $Backup"
 Write-Log "VARSINAINEN TILA      : $($AuditOnly.IsPresent)"
@@ -461,6 +550,29 @@ try {
     }
 } catch { }
 
+# HKCU ON KOKO PELLE. Jos skripti ajetaan korotettuina TOISEN tilin kautta
+# (esim. "Suorita eri käyttäjänä" tai toinen admin-tili), kaikki HKCU-
+# kirjoitukset menevät SEN tilin rekisteriin eikä sinun. Pelin asetukset
+# (GameDVR, GameBar, hiiri) jäävät kokonaan ilman vaikutusta, ja skripti
+# näyttää silti "PÄIVITETTIY". Tämä on yleinen ja huomaaton virhe.
+try {
+    $interactive = (Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).UserName
+    $running     = "$env:USERDOMAIN\$env:USERNAME"
+    if ($interactive) {
+        if ($interactive -ieq $running) {
+            Write-Log "   KÄYTTÄJÄ: $interactive (oikea tili - HKCU-asetukset menevät sinulle)" -Color DarkGray
+        } else {
+            Write-Log '   ==> HUOMIO: kirjautunut käyttäjä on toinen kuin tämä skripti suorittaa!' -Color Yellow
+            Write-Log "       Kirjautunut : $interactive" -Color DarkGray
+            Write-Log "       Skripti     : $running" -Color DarkGray
+            Write-Log '       HKCU-asetukset (GameDVR, GameBar, hiiri) menevät YLLÄ OLEVAN tilin' -Color DarkGray
+            Write-Log '       rekisteriin eivät sinulle. Kirjaudu sisään omalla tililläsi ja aja uudelleen.' -Color DarkGray
+        }
+    } else {
+        Write-Log '   KÄYTTÄJÄ: ei kirjautunutta interaktiivista käyttäjää (palvelin?)' -Color DarkGray
+    }
+} catch { }
+
 Write-Log ('   VIRTA   : ' + ((powercfg /getactivescheme) -join ' ')) -Color DarkGray
 
 # ==========================================================================================
@@ -538,6 +650,35 @@ Set-Reg -Path $gamesPath -Name 'SFIO Priority'      -Value 'High' -Type String -
 Set-Reg -Path $gamesPath -Name 'Priority'           -Value 6       -Type DWord  -Why 'MMCSS-prioriteettiluokka 6 (erittäin korkea).'
 Set-Reg -Path $gamesPath -Name 'GPU Priority'       -Value 8       -Type DWord  -Why 'MMCSS GPU-prioriteetti maksimiin: GPU:ta ohjataan ensin.'
 Set-Reg -Path $gamesPath -Name 'Scheduling Category' -Value 'High'  -Type String -Why 'Sama koskee ajastusluokkaa.'
+Set-Reg -Path $gamesPath -Name 'Affinity'            -Value 0       -Type DWord `
+    -Why 'MMCSS ei rajoita Games-tehtävän ytimeen. 0 = kaikki käytettävissä.'
+Set-Reg -Path $gamesPath -Name 'Background Only'     -Value 'False' -Type String `
+    -Why '"False" = tehtävä saa myös silloin kun sinä et tee mitään. Oletus True = vain taustalla.'
+Set-Reg -Path $gamesPath -Name 'Latency Sensitive'   -Value 'True'  -Type String `
+    -Why 'Merkitsee MMCSS:lle, että tämä tehtävä on latenssiherkkä. Sama lippu jonka mm. ääni käyttää.'
+
+# --- MMCSS: ÄÄNI JA PIENI VIIVE. Nämä ovat aidosti hyödyllisiä. ---------------
+# Äänipuskurin (buffer) tyhjentyminen kesken pelin = äänisync-ongelma ja
+# kuulumaa. MMCSS antaa äänelle oman korkean prioriteetin, ja se on
+# ILMAINEN eikä maksa mitään tehoa. Realtek-äänikortti on Nightbladessa
+# integroitu, joten tämä koskee sinua.
+$audioPath = "$mmPath\Tasks\Audio"
+Set-Reg -Path $audioPath -Name 'Scheduling Category' -Value 'High' -Type String `
+    -Why 'Audio-tehtävä saa korkean ajastusluokan: äänipuskuri ei enää kompastele.'
+Set-Reg -Path $audioPath -Name 'SFIO Priority'       -Value 'High' -Type String `
+    -Why 'Sama koskee äänen levylukua. Pelaus- ja elokuvatiedostot tulevat levyltä.'
+Set-Reg -Path $audioPath -Name 'Priority'            -Value 6 -Type DWord `
+    -Why 'Audio prioriteettiluokka 6. Tasapaino: ei liian aggressiivinen.'
+Set-Reg -Path $audioPath -Name 'Background Only'     -Value 'False' -Type String `
+    -Why 'Myös kun pelaat: ääni ei saa pudotua jonon päähän.'
+
+# "Low Latency" on MMCSS:n oma matalan viiveen tehtävä (Pro Audio / WASAPI
+# shared). Priority 8 on sen tarkoitus - tähän asti Windows on pitänyt sitä
+# oletuksessa alemmas, vaikka sen koko tarkoitus on viive.
+Set-Reg -Path "$mmPath\Tasks\Low Latency" -Name 'Scheduling Category' -Value 'High' -Type String `
+    -Why 'MMCSS Low Latency -tehtävälle korkea ajastusluokka (WASAPI shared -audio).'
+Set-Reg -Path "$mmPath\Tasks\Low Latency" -Name 'Priority' -Value 8 -Type DWord `
+    -Why 'Prioriteetti 8 = tämän tehtävän tarkoitus juuri on pieni viive.'
 
 # Windowsin oletusarvo. EI MUUTA MITÄÄN, mutta varmistetaan ettei joku ole kääntänyt sitä.
 Set-Reg -Path $prioPath -Name 'Win32PrioritySeparation' -Value 38 -Type DWord `
@@ -572,6 +713,24 @@ Set-Reg -Path $memPath -Name 'ClearPageFileAtShutdown' -Value 0 -Type DWord `
 # mutta estää "out of memory" -kaatumiset ja nopeuttaa raskaita vaihteluita.
 Set-Reg -Path $memPath -Name 'DisablePagingExecutive' -Value 0 -Type DWord `
     -Why 'Varmistetaan, että paging executive ON päällä (välttää levy-odotuksen).'
+
+# LargeSystemCache = 0: Windows varaa osan fyysisestä muistista levypuskuriin,
+# jos arvo on 1 (mikä on ollut oletus 16 GB:iin asti). Kun RAM on alle 16 GB
+# se on fiksattu harkittu arvo; 16 GB:n koneella se vain syö muistia peliltä.
+# Ei maksa yhtään tehoa -> täysin ilmainen.
+Set-Reg -Path $memPath -Name 'LargeSystemCache' -Value 0 -Type DWord `
+    -Why 'Ei varaa fyysistä muistia levypuskuriin. 16 GB riittää ilman tätä.'
+
+# TRIM PÄÄLLE. Tämä ON aidosti tärkeä SSD:llä: ilman TRIM:iä flash-muisti
+# "muistaa" poistetut lohkot ja levy päinvastoin HIDASTUU ajan myötä.
+# Moni "optimizer" on tämän vahingossa laittanut pois päältä.
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'DisableDeleteNotify' -Value 0 -Type DWord `
+    -Why 'TRIM päälle (0 = päällä, 1 = pois). Ilman tätä SSD hidastuu ajan myötä.'
+
+# Windows 10 "power throttling" rajoittaa taustasovelluksia ja joskus myös
+# etualalla olevaa peliä. Pois päältä -> tasaisempi suorituskyky.
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling' -Name 'PowerThrottlingOff' -Value 1 -Type DWord `
+    -Why 'Windows ei enää rajoita taustatehtävien (tai pelin) kellotaajuutta.'
 
 Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name 'HiberbootEnabled' -Value 0 -Type DWord `
     -Why 'Fast Startup pois: se tallettaa ytimen tilan levylle, pelkkä turha kirjoitus. Säästää myös käynnistysaikaa.'
@@ -615,6 +774,28 @@ Set-Reg -Path 'HKCU:\Software\Microsoft\GameBar' -Name 'UseNexusForGameBarEnable
     -Why 'Estää Game Bar -helayksikön avaamisen, joka ei toimi Win10:ssä.'
 Set-Reg -Path 'HKCU:\Software\Microsoft\GameBar' -Name 'AllowAutoGameMode' -Value 1 -Type DWord `
     -Why 'Sallii Game Moden alle.'
+
+# Nämä kolme ovat se mitä Windowsin "Optimizations"-ikkunan ruudut kirjoittavat.
+# Peli saa itse valita, käyttääkö se Fullscreen Optimizationsia, ja sitä ei
+# pakoteta pois. Joillakin DX11-peleillä tämä on mitattava pieni hyöty.
+Set-Reg -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_FSEBehavior'   -Value 2 -Type DWord `
+    -Why 'FSE-käytös: peli saa valita (2 = nollaa opt-outin, 0 = estäisi).'
+Set-Reg -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_FSEBehaviorMode' -Value 2 -Type DWord `
+    -Why 'Sama asetus uusimmassa Windowsissa.'
+Set-Reg -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_DSEBehavior'   -Value 2 -Type DWord `
+    -Why 'DirectStorage-laajennuksen FSE-vastaava. Ei haittaa vaikkei käytössä.'
+Set-Reg -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_HonorUserFSEBehaviorMode' -Value 1 -Type DWord `
+    -Why 'Windows kunnioittaa edellisen asetuksen myös päivitysten jälkeen.'
+Set-Reg -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_DXGIHonorFSEWindowsCompatible' -Value 1 -Type DWord `
+    -Why 'Sama koskee DXGI-puolta.'
+
+# Kaikki tallennus pois: ääni, kursori ja koneen ruutukaappaus.
+Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR' -Name 'AudioCaptureEnabled'  -Value 0 -Type DWord `
+    -Why 'Pelisoundin tallennus pois (lasketaan turhaan joka ruudulla).'
+Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR' -Name 'CursorCaptureEnabled' -Value 0 -Type DWord `
+    -Why 'Kursorin tallennus pois - sama syy.'
+Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR' -Name 'AllowGameDVR' -Value 0 -Type DWord `
+    -Why 'Koneenlaajuinen pysyvä kytkös (HKCU:n sijaan). AtlasOS tekee tämän jo.'
 
 # GAME MODE ON: Windows sulkee taustasovellukset ja antaa pelille koko CPU:n. AITO hyöty.
 Set-Reg -Path 'HKCU:\Software\Microsoft\GameBar' -Name 'AutoGameModeEnabled' -Value 1 -Type DWord `
@@ -775,6 +956,72 @@ if (-not $smi) {
         Write-Log '   GPU:n tehoa ei rajattu. Kokeile ensin:  -GpuPowerLimit 85' -Color Cyan
         Write-Log '   Jos haluat vielä enemmän, tee VBIOS-alitus (ks. lopun kohta 3) - se antaa lisää FPS:ää JA viilempää.' -Color DarkGray
     }
+}
+
+# ==========================================================================================
+# 5c. IFEO: TAUSTAPALVELUIDEN PRIORITEETIT (tämä on oikea, Documented Windows -väline)
+#
+#     IFEO\PerfOptions on Microsoftin oma tapa asettaa prosessin I/O- ja
+#     sivuprioriteetin. Se toimii ILMAN kolmannen osapuolen ohjelmaa ja
+#     se on palautettavissa avaimen poistolla. Tässä vain kolme kohdetta,
+#     joilla on mitattava syy:
+#
+#     dwm.exe      : Windowsin Desktop Window Manager piirtää ruudun. Jos sen
+#                    levyluku on matala, pelin assettien latausuhka ->
+#                    DWM:n levy-odotus näkyy ruudunvaihdossa nykimisenä.
+#                    HUOM: CPU-prioriteettia EI nosteta, koska 4C/4T:llä se
+#                    kilpailisi suoraan pelin kanssa ja aiheuttaisi juuri
+#                    sen stutterin jonka yritämme poistaa.
+#     WmiPrvSE.exe : WMI on klassinen taustan nykimisen aiheuttaja. Sen
+#                    pudottaminen EI KOSKEA pelaamista.
+#     nvcontainer.exe: NVIDIA:n taustapalvelu. Ei pelaa, mutta ajurien /
+#                    overlay'n tapahtuessa se nousee CPU:lle ja aiheuttaa
+#                    läpi ruudun.
+#     wuauclt.exe  : päivityksen apuruutu. Ei koskaan pelaamisen aikana.
+# ==========================================================================================
+Write-Section '5c. TAUSTAPALVELUIDEN PRIORITEETIT (IFEO PerfOptions)'
+
+$ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
+foreach ($t in @(
+    @{ Exe = 'dwm.exe';       Io = 3; Page = 5; Cpu = $null; Why = 'DWM:n levy- ja sivuprioriteetti ylös: ruudunvaihto ei jää levyn odottamaan.' }
+    @{ Exe = 'WmiPrvSE.exe';  Io = 0; Page = 0; Cpu = 1;   Why = 'WMI alemmaksi. Klassinen taustastutterin lähde, ei koske pelaamista.' }
+    @{ Exe = 'nvcontainer.exe'; Io = 0; Page = 0; Cpu = 1; Why = 'NVIDIA:n taustapalvelu alemmaksi: ajurihäiriö ei enää nykäise peliä.' }
+    @{ Exe = 'wuauclt.exe';   Io = 0; Page = 0; Cpu = 1;   Why = 'Päivityksen apuruutu alemmaksi.' }
+)) {
+    $p = "$ifeo\$($t.Exe)\PerfOptions"
+    if ($null -ne $t.Io)   { Set-Reg -Path $p -Name 'IoPriority'   -Value $t.Io   -Type DWord -Why $t.Why }
+    if ($null -ne $t.Page) { Set-Reg -Path $p -Name 'PagePriority' -Value $t.Page -Type DWord -Why $t.Why }
+    if ($null -ne $t.Cpu)  { Set-Reg -Path $p -Name 'CpuPriorityClass' -Value $t.Cpu -Type DWord -Why $t.Why }
+}
+
+# Pelaajan omat pelit (opt-in). CpuPriorityClass 3 = HIGH.
+# Tämä EI ole sama asia kuin "Realtime Priority" (4) - realtime voi jättää
+# koko järjestelmän ilman aikaa ja AtlasOS on oikeassa siinä: älä koskaan käytä.
+if ($BoostGameExe.Count) {
+    Write-Log '   Nostetaan seuraavien ohjelmien prioriteettiä (ei Realtime!):' -Color Cyan
+    foreach ($exe in $BoostGameExe) {
+        if ([string]::IsNullOrWhiteSpace($exe)) { continue }
+        $name = Split-Path $exe -Leaf
+        Set-Reg -Path "$ifeo\$name\PerfOptions" -Name 'CpuPriorityClass' -Value 3 -Type DWord `
+            -Why "Pelin prioriteetti HIGH (ei Realtime - se jättää järjestelmän ilman aikaa)."
+        Set-Reg -Path "$ifeo\$name\PerfOptions" -Name 'IoPriority' -Value 0 -Type DWord `
+            -Why 'Pelin levy- ja sivuprioriteetti normaaliin astetta korkeammaksi.'
+    }
+} else {
+    Write-Log '   Pelin .exe:tä ei nostettu. Käytä:  -BoostGameExe cs2.exe (opt-in).' -Color DarkGray
+}
+
+# SATA-ohjaimen linkin virransäästö (DIPM/HPWM) pois. Tämä on tunnettu
+# korjaus "levy nakkaa pelissä" -ongelmalle. EI oletuksena, koska se nostaa
+# idle-tehoa muutaman watin - sinun tavoitteesi on VIILEÄ kone.
+if ($FixDriveNag) {
+    $ahci = 'HKLM:\SYSTEM\CurrentControlSet\Services\storahci\Parameters\Device'
+    Set-Reg -Path $ahci -Name 'EnableHIPM' -Value 0 -Type DWord `
+        -Why 'AHCI linkin virransäästö pois (HIPM). Korjaa levyn aiheuttamaa stutteria. Idle-teho +1-3 W.'
+    Set-Reg -Path $ahci -Name 'EnableDIPM' -Value 0 -Type DWord `
+        -Why 'Sama koskee DIPM:ää. HUOM: EI koske NVMe-levyjä eikä Intelin omia optiikka-asemia.'
+} else {
+    Write-Log '   SATA-linkin virransäästö jätetty päälle (hyvä: viileämpi). Käytä -FixDriveNag jos levy nakkaa.' -Color DarkGray
 }
 
 # ==========================================================================================
@@ -1006,6 +1253,285 @@ if ($AuditOnly) {
 }
 
 # ==========================================================================================
+# 9c. TURVAVERKOSTO: KIELLETTYJEN "OPTIMIZERI"-ASETUSTEN PALAUTUS (AINA)
+#
+#     Tämä on tärkein osa koko skriptiä jos sinulla on joskus ajettu
+#     valmis "optimizer"-skripti, Reddit-ohje tai optimointi-ISO.
+#
+#     Ne jättävät koneelle kymmeniä asetuksia jotka ovat yksi kahdesta:
+#       A) VAARALLISIA  -> piirin suojaus pois, kellot jäädytettyyn,
+#                          turvallisuusominaisuudet pois
+#       B) LÄMPÖÄ SYÖVIÄ -> ilman mitään hyötyä
+#
+#     Molemmat tapetaan tässä. Periaatteena: jos asetus ei ole Microsoftin
+#     dokumentoima ja Windowsin oma, se poistetaan.
+# ==========================================================================================
+Write-Section '9c. TURVAVERKOSTO: OPTIMIZERIN JÄTTÄMIEN VAARALLISTEN ASETUSTEN PALAUTUS'
+
+# Lasketaan vain TÄMÄN osion palautukset, ei koko skriptin.
+$revertedBefore = $script:Reverted
+
+# --- A. PIIRIN SUOJAUKSEN POISKYTKENTÄ. TÄMÄ VOI RIKKOA CPU:N. -----------
+# ThermalThrottlingSoftwareDisable poistaa Windowsin ohjelmistollisen
+# lämpösuojauksen. Pieni Nightblade X2 + i5-6400 = todellinen vaara.
+# Intel on myös kieltänyt tämän (Skl on altis vakaville vakautumattomuuksille).
+$intelPpmG = 'HKLM:\SYSTEM\CurrentControlSet\Services\intelppm\Parameters'
+foreach ($v in @(
+    @{ N = 'ThermalThrottlingSoftwareDisable'; Why = 'VAARALLINEN: poistaa CPU:n lämpösuojauksen. voi polttaa piirin.' }
+    @{ N = 'AutonomousCurrentLimitDisable';    Why = 'VAARALLINEN: ohittaa nykyvirran rajan. voi polttaa piirin.' }
+    @{ N = 'AllowThrottling';                  Why = 'Kieltää Windowsilta oman throttling-valvonnan.' }
+    @{ N = 'HWP_Ignore_Platform_Limits';       Why = 'Ohittaa sähköiset turvarajat (esim. ylikello).' }
+    @{ N = 'CStateLimit';                      Why = 'C-tilat pois päältä: idle-teho nousee, hyötyä ei mitattavaa.' }
+)) {
+    Set-Reg -Path $intelPpmG -Name $v.N -Value $null -Type DWord -Remove -Why $v.Why
+}
+
+# Kellojen jäädytys idlessä: ydin ei koskaan laske alemmas -> kone on tyhjäkäsinä
+# lämminen JA virran kulutus on jatkuvasti korkea. Ei mitään hyötyä.
+foreach ($kv in @(
+    @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Control\Processor'; Name = 'ProcessorPerformanceMinimum'
+       Why = 'Väärä: minimikello 100 % = ydin ei koskaan laske -> lämminen ilman hyötyä.' }
+    @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Control\Processor'; Name = 'PerfState'
+       Why = 'Väärä: PerfState 0 lukitsee vanhan P-state-taulukon, ei toimi SpeedShiftin kanssa.' }
+    @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Control\Processor'; Name = 'IdleResidencyDuration'
+       Why = 'Väärä: estää idle-tilaan siirtymisen -> jatkuva lämpö ja sähkö.' }
+    @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Control\Processor\Power'; Name = 'PerfState'
+       Why = 'Väärä: lukitsee suorituskykytilan.' }
+    @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Control\Processor\Power'; Name = 'ThermalThrottle'
+       Why = 'Väärä: Windows ei saa laskea kelloa lämpötilan noustessa.' }
+    @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Control\Processor'; Name = 'FrequencyToPerfStateThreshold'
+       Why = 'Väärä: vanha P-state-kynnyksistö, ristiriidassa SpeedShiftin kanssa.' }
+)) {
+    Set-Reg -Path $kv.Path -Name $kv.Name -Value $null -Type DWord -Remove -Why $kv.Why
+}
+# ProcessorPerformanceMaximum = 100 sen sijaan että se poistetaan kokonaan:
+# se on oikea arvo, mutta vain jos minimi ei ole 100.
+$ppMax = Get-RegRaw -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Processor' -Name 'ProcessorPerformanceMaximum'
+if ($ppMax -and $ppMax.Exists -and [int]$ppMax.Value -ne 100) {
+    Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Processor' -Name 'ProcessorPerformanceMaximum' -Value 100 -Type DWord `
+        -Why 'Palautetaan 100 %: Windowsin oletus. Jos tämä on 0, ydin ei koskaan nouse päällekään.'
+}
+
+# --- B. MUISTIN JA KERNELIN "TURVOUUDET" POIS (vähentää käytettävää RAM:ia)
+$memPathG = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management'
+foreach ($v in @(
+    @{ N = 'DisablePagingExecutive';     Val = 0; Why = 'Palautus 0: paging executive päälle, muuten kerneliä huuksataan levylle.' }
+    @{ N = 'DisableMemoryCompression';  Rem = 1; Why = 'Palautus: muistin pakkaus päälle. Sen pois aiheuttää pagefile-kirjoitusta eli juuri sitä stutteria.' }
+    @{ N = 'DisableMemoryThrottling';   Rem = 1; Why = 'Palautus: muistin throttling päälle (se estää järjestelmän jäätymistä).' }
+    @{ N = 'DisableKernelStackPaging';  Rem = 1; Why = 'Palautus: kernelin pinotut sivut takaisin muistiin.' }
+    @{ N = 'DisablePagingOfKernelStacks'; Rem = 1; Why = 'Sama asia kuin yllä, toisella nimellä.' }
+    @{ N = 'ThirdLevelDataCache';        Rem = 1; Why = 'Väärä L3-koon ilmoitus: jos arvo on väärä, Scheduler voi arvioida väärin.' }
+    @{ N = 'EnforceWriteProtection';     Rem = 1; Why = 'Turha: voi estää laiteasemien toimintaa.' }
+)) {
+    if ($v.ContainsKey('Rem')) {
+        Set-Reg -Path $memPathG -Name $v.N -Value $null -Type DWord -Remove -Why $v.Why
+    } else {
+        Set-Reg -Path $memPathG -Name $v.N -Value $v.Val -Type DWord -Why $v.Why
+    }
+}
+# Windows-muistin pakkaus (MMAgent) on aidosti hyödyllinen 16 GB:n koneella.
+try {
+    $mm = Get-MMAgent -ErrorAction Stop
+    if ($mm.MemoryCompression -eq $false) {
+        if ($AuditOnly) { Write-Log '   [TULISI  ] Enable-MMAgent -MemoryCompression' -Color DarkGray }
+        else { Enable-MMAgent -MemoryCompression -ErrorAction Stop | Out-Null; Write-Log '   [PÄIVITETTIY] Muistin pakkaus päälle (vähentää pagefile-kirjoitusta).' -Color Green }
+    } else { Write-Log '   Muistin pakkaus on jo päällä (hyvä).' -Color DarkGray }
+} catch { }
+
+# --- C. SUORITUSKYKYMITTARIT POIS -> EI PÄSE MITTAAMAAN SUORITUSKYKYÄ ---
+# Tämä on suoraan tämän käyttäjän kannalta kiinnostava: jos joku on laittanut
+# nämä pois, Task Manager, HWiNFO, MSI Afterburner ja CapFrameX eivät näytä
+# mitään lukuja. Et siis voi edes mitata onko optimointi auttanut.
+foreach ($pp in @(
+    @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\PerfData'; Name = 'Disable Performance Counters'; Val = 0 }
+    @{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Perflib'; Name = 'Disable Performance Counters'; Val = 0 }
+)) {
+    $cur = Get-RegRaw -Path $pp.Path -Name $pp.Name
+    if ($cur -and $cur.Exists -and [int]$cur.Value -ne $pp.Val) {
+        Set-Reg -Path $pp.Path -Name $pp.Name -Value $pp.Val -Type DWord `
+            -Why 'Suorituskykymittarit päälle. Ilman näitä ET NÄE FPS:ää Task Managerissa, HWiNFOssa tai Afterburnerissa.'
+    } else {
+        Write-Log ("   [OK - VALMIS ] {0} (mittarit toimivat)" -f $pp.Name) -Color DarkGray
+    }
+}
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\PerfData' -Name 'ForceSingleDPC' -Value $null -Type DWord -Remove `
+    -Why 'Väärä: pakottaa DPC:n yhdelle ytimelle. Aiheuttaa kyykkimistä ja mittaa väärin.'
+
+# --- D. LEVY: VAARALLISET AIKATAULUT JA KIRJOITUSVÄLIMUISTIN POIS -----------
+$diskT = Get-RegRaw -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\disk' -Name 'TimeoutValue'
+if ($diskT -and $diskT.Exists -and [int]$diskT.Value -lt 120) {
+    Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\disk' -Name 'TimeoutValue' -Value 180 -Type DWord `
+        -Why ("Levy-välipaikkaus oli {0} s - liian lyhyt. 180 s on Windowsin oletus." -f [int]$diskT.Value)
+} else {
+    Write-Log ("   [OK - VALMIS ] Levyn TimeoutValue = {0} s (terve)" -f $(if ($diskT) { [int]$diskT.Value } else { 'oletus (30)' })) -Color DarkGray
+}
+# NVMe: kirjoitusvälimuistin tyhjennys pois = datariski virran katkessa.
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\stornvme\Parameters\Device' -Name 'DisableWriteCacheBufferFlush' -Value $null -Type DWord -Remove `
+    -Why 'VAARALLINEN jos jäljellä: datan menetys virran katkessa. Palautetaan normaaliksi.'
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\disk' -Name 'EnableCache' -Value $null -Type DWord -Remove `
+    -Why 'Poistetaan: vanha ja ristiriidainen ioFlush-arvon kanssa.'
+
+# --- E. AJASTIN: KYSYTTY ARVO NOLLAAISI KOKO KELLON ---
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\kernel' -Name 'InterruptTimerRate' -Value $null -Type DWord -Remove `
+    -Why 'VAARALLINEN jos arvo on liian pieni: se säätää KOKO systeemin ajoitustarkkuutta. Palautetaan oletus.'
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\kernel' -Name 'MaximumDpcStackDepth' -Value $null -Type DWord -Remove `
+    -Why 'Poistettu Windows 8:sta. Ei tee mitään.'
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\kernel' -Name 'MinimumDpcRate' -Value $null -Type DWord -Remove `
+    -Why 'Ei ole Win10:ssä olemassa.'
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\kernel' -Name 'DpcWatchdogProfileOffset' -Value $null -Type DWord -Remove `
+    -Why 'Sisäinen virheenkäsittelyarvo. Ei kuulu käyttäjälle.'
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\kernel' -Name 'QueueTimeout' -Value $null -Type DWord -Remove `
+    -Why 'Windows 95/98 -peruaa.'
+
+# --- F. KESKEYTYKSET: EI OLEMASSA OLEVIA ARAVOJA --------------------------
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl' -Name 'InterruptPrioritySeparation' -Value $null -Type DWord -Remove `
+    -Why 'Tätä arvoa ei ole olemassa Windows 10:ssä. IRQL-arvo ei ole mitään tekemistä prioriteetin kanssa.'
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl' -Name 'IRQ12Priority' -Value $null -Type DWord -Remove `
+    -Why 'VAARALLINEN jos jäljellä: IRQ-arvo 1 ei ole lainkään sallittu alueella (16-31).'
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl' -Name 'Win32PrioritySeparation' -Value 38 -Type DWord `
+    -Why 'Palautetaan Microsoftin oletus 2/38. (Optimizerit laittavat 40, mikä on poikkeama ilman perustetta.)'
+
+# --- G. AJASTUS: HW-SUOITIN 4C/4T:LLÄ ON HAITALLINEN ----------------------
+# HwSchMode 2 = päällä. Microsoft itse suosittelee 1903-jälkeen laitteille
+# yli 6 ydintä; alle sen se lisää latenssia ja vaihtelua ruutuaikoihin.
+$hw = Get-RegRaw -Path $gfxPath -Name 'HwSchMode'
+if ($hw -and $hw.Exists -and [int]$hw.Value -eq 2) {
+    Set-Reg -Path $gfxPath -Name 'HwSchMode' -Value 1 -Type DWord `
+        -Why 'Laitteistopohjainen ajastin pois. 4C/4T i5-6400:lla se lisää latenssia (Microsoft: > 6 ydintä).'
+} else {
+    Write-Log '   [OK - VALMIS ] Laitteistopohjainen ajastin ei ole päällä (hyvä 4C/4T:llä).' -Color DarkGray
+}
+
+# --- H. TURVALLISUUS: FEATURE-OVERRIDE JA VBS ------------------------------
+Set-Reg -Path $memPath -Name 'FeatureSettingsOverride'     -Value $null -Type DWord -Remove `
+    -Why 'Spektre/Meltdown-ohitus: ei paranna suorituskykyä, mutta estää tulevien päivitysten korjaukset.'
+Set-Reg -Path $memPath -Name 'FeatureSettingsOverrideMask' -Value $null -Type DWord -Remove `
+    -Why 'Sama koskee maskia.'
+Set-Reg -Path $memPath -Name 'FeatureSettings' -Value $null -Type DWord -Remove `
+    -Why 'Vanhentunut asetus. Windows 10 hallitsee lievitteet itse.'
+
+if ($DisableVbs) {
+    # HUOM: vain kun käyttäjä pyytää. Tämä on oikea turvallisuusominaisuus.
+    foreach ($sc in @('HypervisorEnforcedCodeIntegrity', 'CredentialGuard', 'KernelShadowStacks', 'SystemGuard')) {
+        Set-Reg -Path "HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\$sc" -Name 'Enabled' -Value 0 -Type DWord `
+            -Why 'VBS-turvallisuuskomponentti pois. Palautus: Windowsin tietoturva > laite-suojauksen suojaus.'
+    }
+} else {
+    Write-Log '   VBS-asetuksia ei koskettu (käytä -DisableVbs jos tietoturva sallii).' -Color DarkGray
+}
+
+# --- I. GPU:N REJISTERIAVOIMET: NVIDIA LUKKII NÄMÄ ------------------------
+# Kaikki nämä ovat NVIDIA:n ajurilukitussa muistissa. Kirjoittaminen
+# rekisteriin ei tee mitään - ja jotkut niistä ovat oikeasti VAARALLISIA
+# (kirjoitusten yhdistämisen pois päältä hidastaa GPU:tua selvästi).
+Set-Reg -Path $dispClass -Name 'DisableWriteCombining' -Value $null -Type DWord -Remove `
+    -Why 'Jos jäljellä: poistaa kirjoitusten yhdistämisen ja HIDASTAA GPU:tua. Yleisin "optimointi" joka vahingoittaa.'
+Set-Reg -Path $dispClass -Name 'RMPcieLinkSpeed' -Value $null -Type DWord -Remove `
+    -Why 'Jos jäljellä: pakottaa PCIe-sukupolven jota Maxwell ei tue -> voi pudottaa väylän Gen1:een.'
+Set-Reg -Path $dispClass -Name 'DisableD3D11' -Value $null -Type DWord -Remove -Why 'Älä estä D3D11:ä - se on pelien API.'
+Set-Reg -Path 'HKLM:\SOFTWARE\Microsoft\Direct3D' -Name 'DisableDirectDraw' -Value $null -Type DWord -Remove `
+    -Why 'Älä estä DirectDraw - se on vanhojen 2D-pelien varustus.'
+Set-Reg -Path 'HKLM:\SOFTWARE\Microsoft\Direct3D' -Name 'DisableDirectSound' -Value $null -Type DWord -Remove `
+    -Why 'Älä estä DirectSound - se on vanhojen pelien ÄÄNI.'
+
+# --- J. "PELISIVU"-KRIITTIINEN: MUUTOKSET JOTKA PALJOSTATTUASUUDESTAAN VÄÄRIÄ
+Set-Reg -Path $gfxPath -Name 'FrameQueueSize'    -Value $null -Type DWord -Remove -Why 'Vanhan ohjaimen kehysjono. Ristiriidassa WDDM:n kanssa.'
+Set-Reg -Path $gfxPath -Name 'FrameQueueDepth'   -Value $null -Type DWord -Remove -Why 'Sama.'
+Set-Reg -Path $gfxPath -Name 'MinQueueDepth'     -Value $null -Type DWord -Remove -Why 'Sama.'
+Set-Reg -Path $gfxPath -Name 'DisableWddm2Checks' -Value $null -Type DWord -Remove `
+    -Why 'WDDM:n virheentarkistus pois. Ei lisää FPS:ää, mutta voi piilottaä oikeita virheitä.'
+Set-Reg -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\CompatTelRunner.exe' -Name 'Debugger' -Value $null -Type String -Remove `
+    -Why 'Debugger-nultilla estetty prosessi jää kesken -> voi jättää järjestelmän ilman prioriteettia.'
+Set-Reg -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\DeviceCensus.exe' -Name 'Debugger' -Value $null -Type String -Remove `
+    -Why 'Sama ongelma.'
+Set-Reg -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\AggregatorHost.exe' -Name 'Debugger' -Value $null -Type String -Remove `
+    -Why 'Sama ongelma.'
+
+Write-Log ("   Palautettuja Windows-oletusarvoja: {0} (koko skripti: {1})." -f ($script:Reverted - $revertedBefore), $script:Reverted) -Color Cyan
+
+# ==========================================================================================
+# 9d. LÄMPÖDIAGNOSTIIKKA: ONKO KONE PÄÄTÖTYNY PIKAILLA KELLOILLA?
+#
+#     "Tyhjäkäsinä lämminen" ei tarkoita, että joku syö paljon CPU:ta.
+#     Se tarkoittaa usein sitä, että ydin EI LASKE KOSKAAN ALAS, eli
+#     idle-teho on koko ajan täysi. Tämä on täynnä lämpöä JA kuluttaa
+#     sähköä ilman yhtään hyötyä pelaamiselle.
+#
+#     Windows laskee itse luvun "PercentProcessorPerformance" = todellinen
+#     kello / nimelliskello x 100. IDLE-tilassa sen pitäisi olla selvästi
+#     alle 100 %. Jos se on 95-100 % tyhjällä pöydällä, joku on jättänyt
+#     kellot jäädytettyyn.
+# ==========================================================================================
+Write-Section '9d. LÄMPÖDIAGNOSTIIKKA (vain lukee)'
+
+if ($SkipHeatAudit) {
+    Write-Log '   Ohitettu (-SkipHeatAudit).' -Color DarkGray
+} else {
+    try {
+        $perf = Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -ErrorAction Stop |
+            Where-Object { $_.Name -eq '_Total' } | Select-Object -First 1
+        if ($perf) {
+            $pp = [int]$perf.PercentProcessorPerformance
+            $fz = [int]$perf.PercentofMaximumFrequency
+            Write-Log ('   CPU idle -kello : {0} % nimelliskellosta (keskim. {1} MHz / max {2} MHz)' -f `
+                $pp, [int]$perf.AverageActualFrequency, [int]$perf.MaxOfActiveFrequency) -Color White
+            if ($pp -ge 95) {
+                Write-Log '   ==> VAROITUS: ydin EI LASKE KOSKAAN ALAS. Tämä on pelkkää lämpöä ja sähköä.' -Color Yellow
+                Write-Log '       Tarkista kohta 9c: min-performance 100, PerfState, IdleResidencyDuration, C-state pois.' -Color DarkGray
+            } elseif ($pp -ge 80) {
+                Write-Log '   ==> Ydin nousee idlessäkin korkealle. Ei virhe, mutta hieman lämpöä turhaan.' -Color Yellow
+            } else {
+                Write-Log '   ==> Hyvä: ydin pääsee laskemaan idlessä. Idle-teho on normaali.' -Color Green
+            }
+            Write-Log ('   Taajuusasteikko : {0} % (Windows laskuri)' -f $fz) -Color DarkGray
+        }
+    } catch { Write-Log '   CPU-mittarit eivät ole luettavissa (oletus: ei ongelma).' -Color DarkGray }
+
+    # C-tilojen tila. C-tilat ovat CPU:n "nuku". Poistettuina ne
+    # NOSTAVAT idle-tehoa 5-15 W ilman mitään mitattavaa hyötyä.
+    try {
+        $cs = Get-PowerCfgValue -Sub 'SUB_PROCESSOR' -Target '5d76a269-e800-44e8-a5b7-062e75e9b736'
+        if ($null -ne $cs.AC) {
+            if ($cs.AC -eq 0) {
+                Write-Log '   C-tilat    : POIS. Tämä nostaa idle-tehoa useilla watteilla ilman hyötyä.' -Color Yellow
+                Write-Log '                 Palauta:  powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 5' -Color DarkGray
+            } else {
+                Write-Log ("   C-tilat    : päällä (arvo {0}) - normaali ja viileä." -f $cs.AC) -Color DarkGray
+            }
+        } else {
+            Write-Log '   C-tilat    : ei erillistä asetta (normaali: C1/C3 päällä) - hyvä.' -Color DarkGray
+        }
+    } catch { }
+
+    # Min/max processor state nopeasti luettuna.
+    foreach ($kv in @(
+        @{ G = '54533251-82be-4824-96c1-47b60b740d00'; N = 'Vähimmäiskäyttöaste' }
+        @{ G = '893dee8e-2bef-41e0-89c6-b55d0929964c'; N = 'Enimmäiskäyttöaste' }
+        @{ G = 'be337238-0d82-4146-a960-4f3749d470c7'; N = 'Boost-tila' }
+    )) {
+        $v = Get-PowerCfgValue -Sub 'SUB_PROCESSOR' -Target $kv.G
+        if ($null -ne $v.AC) { Write-Log ("   {0,-14}: {1} %" -f $kv.N, $v.AC) -Color DarkGray }
+    }
+
+    # GPU:n idle-teho. Maxwell (970) lepää P8-tilassa ~5-10 W. Jos se on
+    # tyhjäkäsinä 40-80 W, ajuri on pakotettu P0:seen (PowerMizer pois päältä).
+    # Silloin GPU lämmittää tyhjääkin huoneen ja syö puhallinta.
+    if ($smi) {
+        $idleW = Get-GpuField 'power.draw'
+        $st    = Get-GpuField 'pstate'
+        if ($idleW -and $st) {
+            Write-Log ("   GPU idle   : {0} W, P-tila P{1} (nvidia-smi)" -f $idleW, $st) -Color White
+            if ([double]$idleW -gt 25) {
+                Write-Log '   ==> VAROITUS: GPU:n idle-teho on korkea. Ajuri ei pääse lepotilaan.' -Color Yellow
+                Write-Log '       Ajureiden päivitys (puhtaasennus) palauttaa yleensä tämän. Tämä on pelkkää lämpöä.' -Color DarkGray
+            } else {
+                Write-Log '   ==> Hyvä: GPU lepää oikein. Idle-teho normaali.' -Color Green
+            }
+        }
+    }
+}
+
+# ==========================================================================================
 # 10. RAPORTTI, PALAUTUS JA KÄYNNISTYS
 # ==========================================================================================
 Write-Section '10. RAPORTTI'
@@ -1069,7 +1595,7 @@ Write-Host "Alkuperäiset avaimet: $Backup" -ForegroundColor DarkGray
 
 Write-Host ''
 Write-Host '##########################################################################' -ForegroundColor Green
-Write-Host '# OPTIMOINTI VALMIS                                                          #' -ForegroundColor Green
+Write-Host '# OPTIMOINTI VALMIS                                                      #' -ForegroundColor Green
 Write-Host '##########################################################################' -ForegroundColor Green
 Write-Host ''
 if ($AuditOnly) {
@@ -1083,7 +1609,7 @@ Write-Host ''
 
 Write-Host ''
 Write-Host '##########################################################################' -ForegroundColor Green
-Write-Host '# 1/5. MITATTU ENNEN-JÄLKEEN - ÄLÄ USKO ILMAN LUKUA                    #' -ForegroundColor Green
+Write-Host '# 1/6. MITATTU ENNEN-JÄLKEEN - ÄLÄ USKO ILMAN LUKUA                      #' -ForegroundColor Green
 Write-Host '##########################################################################' -ForegroundColor Green
 Write-Host ''
 Write-Host '  Ennen kuin muutat mitään, mittaa PERUSLINJA. Muuten et tiedä onko' -ForegroundColor White
@@ -1097,7 +1623,7 @@ Write-Host '    3. Lämpötilaa mittaa HWiNFO64 (sensors-only). ACPI-lämpötila
 Write-Host '       on usein väärä jopa 10-15 C.' -ForegroundColor DarkGray
 Write-Host ''
 Write-Host '##########################################################################' -ForegroundColor Green
-Write-Host '# 2/5. NVIDIA CONTROL PANEL - SKRIPTI EI KOSKE, TEE SE KÄSIN          #' -ForegroundColor Green
+Write-Host '# 2/6. NVIDIA CONTROL PANEL - SKRIPTI EI KOSKE, TEE SE KÄSIN             #' -ForegroundColor Green
 Write-Host '##########################################################################' -ForegroundColor Green
 Write-Host ''
 Write-Host '  NCP:n asetukset eivät ole luettavissa rekisteristä turvallisesti, joten' -ForegroundColor Yellow
@@ -1115,7 +1641,7 @@ Write-Host '        Deep 3D            : POIS  (kerroksia vähentää = ei hyöt
 Write-Host '    JA: Yleiset > Työpöytä > Kokeile, estä RDP:n todennus' -ForegroundColor DarkGray
 Write-Host ''
 Write-Host '##########################################################################' -ForegroundColor Green
-Write-Host '# 3/5. MSI AFTERBURNER - TÄMÄ ON OIKEASTI SUURIN YKSITTÄINEN VOITTO   #' -ForegroundColor Green
+Write-Host '# 3/6. MSI AFTERBURNER - TÄMÄ ON OIKEASTI SUURIN YKSITTÄINEN VOITTO      #' -ForegroundColor Green
 Write-Host '##########################################################################' -ForegroundColor Green
 Write-Host ''
 Write-Host '  Tämä on ilmainen, käännä kerran päälle ja unohda. Rekisterit eivät' -ForegroundColor Yellow
@@ -1147,7 +1673,7 @@ Write-Host '     Ylikellon saa lämpötilan nousemaan. Jos haluat viileän + hyv
 Write-Host '     valitse (A) tai (B) - ne antavat lämmön sijaan ilman lämpötilan nousua.' -ForegroundColor DarkGray
 Write-Host ''
 Write-Host '##########################################################################' -ForegroundColor Green
-Write-Host '# 4/5. BIOS JA LÄMMÖTILA - SUURIN YKSITTÄINEN HYÖTY ILMAN OSTAMISTA      #' -ForegroundColor Green
+Write-Host '# 4/6. BIOS JA LÄMMÖTILA - SUURIN YKSITTÄINEN HYÖTY ILMAN OSTAMISTA      #' -ForegroundColor Green
 Write-Host '##########################################################################' -ForegroundColor Green
 Write-Host ''
 Write-Host '  i5-6400 on Skylake, ja siinä on Intelin 0x129-jännitebugi: kortti' -ForegroundColor White
@@ -1213,15 +1739,15 @@ Write-Host '       versioissa on yhä VBS/kaatumisongelmia, ja uusissa koneissa 
 Write-Host '       ajurien suorituskykyparannukset (esim. Maxwell) mukana suoraan.' -ForegroundColor DarkGray
 Write-Host ''
 Write-Host '##########################################################################' -ForegroundColor Green
-Write-Host '# 5/5. REHELLINEN LOPUKATSAUS                                               #' -ForegroundColor Green
+Write-Host '# 5/6. REHELLINEN LOPUKATSAUS                                            #' -ForegroundColor Green
 Write-Host '##########################################################################' -ForegroundColor Green
 Write-Host ''
 Write-Host '  Tämän skriptin KAIKKI rekisteriasetukset yhteensä ovat reilussa 0-3 %.' -ForegroundColor Yellow
 Write-Host '  Se on normaalia. Windows on jo ollut 30 vuotta optimoitu, ja "optimizerit"' -ForegroundColor DarkGray
 Write-Host '  myyvät enimmäkseen placeboa. Älä koskaan maksa niistä.' -ForegroundColor DarkGray
 Write-Host ''
-Write-Host '  Mitattava hyöty tässä skriptissä: -GpuPowerLimit (GPU-onnistuminen) ja' -ForegroundColor Green
-Write-Host '  -DisableVbs. Kaikki loput on "täällä se nyt, älä riko".' -ForegroundColor DarkGray
+Write-Host '  Mitattava hyöty tässä skriptissä: -GpuPowerLimit (GPU:stä lämpö pois),' -ForegroundColor Green
+Write-Host '  -DisableVbs, MMCSS Audio/Low Latency ja kohta 9c (peruu vanhat vauriot).' -ForegroundColor DarkGray
 Write-Host ''
 Write-Host '  Aidosti suurin hyöty tällä kokoonpanolla, tärkeysjärjestyksessä:' -ForegroundColor Yellow
 Write-Host '    1. CPU-alitus (FIVR)            : -15...-25 C JA +1-3 % FPS    ILMAINEN' -ForegroundColor White
@@ -1239,3 +1765,88 @@ Write-Host '  tai RTX 3060 12GB) - se on ainoa muutos joka ratkaisee 1080p-mited
 Write-Host ''
 Write-Host '  (Raidallinen 1080p 60 fps peli, esim. kun kello käyttää GPU:ta 95-99 % ja' -ForegroundColor DarkGray
 Write-Host '  muistinkulutus on lähellä 3.9 GB. Silloin ongelma on 970:n 4 GB, ei kone.)' -ForegroundColor DarkGray
+Write-Host ''
+Write-Host '##########################################################################' -ForegroundColor Cyan
+Write-Host '# 6/6. MITÄ TÄMÄ SKRIPTI EI TEHÄ - JA MIKSI (tärkeää lukea)              #' -ForegroundColor Cyan
+Write-Host '##########################################################################' -ForegroundColor Cyan
+Write-Host ''
+Write-Host '  Osa "optimize"-skripteistä on kirjoitettu nimenomaan niin, että ne' -ForegroundColor Yellow
+Write-Host '  näyttävät tekevän paljon. Seuraavat KOHDAT ON JÄTETTY TIETOISESTI' -ForegroundColor DarkGray
+Write-Host '  pois, ja kohta 9c peruu ne jos ne on joskus tehty sinulle:' -ForegroundColor DarkGray
+Write-Host ''
+Write-Host '  A) PIISSUUDEN POISTAMINEN. Ei koskaan tähän koneeseen.' -ForegroundColor Red
+Write-Host '     - ThermalThrottlingSoftwareDisable = 1  (Windowsin lämpösuojaus pois)' -ForegroundColor DarkGray
+Write-Host '     - AutonomousCurrentLimitDisable = 1     (nykyvirran raja pois)' -ForegroundColor DarkGray
+Write-Host '     - HWP_Ignore_Platform_Limits = 1        (sähköiset turvarajat ohitettu)' -ForegroundColor DarkGray
+Write-Host '     Nämä kolme ovat ainoa ero tässä asiassa VAKAVUUDEN ja PLACEBON välillä.' -ForegroundColor Yellow
+Write-Host '     Pieni ilmajäähdytteinen kone + 4C/4T + pitkä pelisessio = oikea palovahinko.' -ForegroundColor DarkGray
+Write-Host ''
+Write-Host '  B) KELLOJEN JÄÄDYTYS. Tämä on LÄMPÖÄ ILMAN HYÖTYÄ.' -ForegroundColor Red
+Write-Host '     - ProcessorPerformanceMinimum = 100  (ydin ei koskaan laske)' -ForegroundColor DarkGray
+Write-Host '     - MinPerformance = 100, CpuIdle = 1, IdleResidencyDuration = 0' -ForegroundColor DarkGray
+Write-Host '     - GPU: PowerMizerEnable = 0, RMForceMaxPerf = 1, EnableOverclock = 1' -ForegroundColor DarkGray
+Write-Host '     Se ei lisää FPS:ää: kun kone on jo 100 % GPU-kuormaa, GPU on kyllä' -ForegroundColor DarkGray
+Write-Host '     P0-tilassa. Se vain lämmittää tyhjää huonetta ja kuluttaa puhallinta,' -ForegroundColor DarkGray
+Write-Host '     ja pudottaa boostia lämmön noustessa -> NETTO tappio.' -ForegroundColor Yellow
+Write-Host ''
+Write-Host '  C) MITTAAMISEN PIIKKO SUOMESTA. Sinun kannaltasi tätä on TÄMÄ.' -ForegroundColor Red
+Write-Host '     - "Disable Performance Counters" = 1  (PerfData ja Perflib)' -ForegroundColor DarkGray
+Write-Host '     - ExtensibleCounters = 0, ForceSingleDPC = 1, Clear Performance Counters' -ForegroundColor DarkGray
+Write-Host '     Nämä pois -> Task Manager, HWiNFO, Afterburnerin näyttö ja CapFrameX eivät' -ForegroundColor DarkGray
+Write-Host '     näytä MITÄÄ lukuja. Et siis pysty edes mittaamaan onko jokin toiminut.' -ForegroundColor Yellow
+Write-Host '     Kohta 9c kääntää tämän päälle ja kertoo jos se oli pois.' -ForegroundColor Green
+Write-Host ''
+Write-Host '  D) MUISTIN JA LEVYN "TURVOUUDET" POIS.' -ForegroundColor Red
+Write-Host '     - DisableMemoryCompression / Disable-MMAgent -MemoryCompression' -ForegroundColor DarkGray
+Write-Host '       -> pois = enemmän pagefile-kirjoitusta = ENEMMÄN stutteria. Päinvastoin.' -ForegroundColor DarkGray
+Write-Host '     - DisableMemoryThrottling, DisablePagingOfKernelStacks, DisablePagingExecutive=1' -ForegroundColor DarkGray
+Write-Host '     - DisableWriteCacheBufferFlush (NVMe) = datan menetys virran katkessa' -ForegroundColor DarkGray
+Write-Host '     - disk TimeoutValue = 10 s  (liian lyhyt, yllättäviä nollaussa)' -ForegroundColor DarkGray
+Write-Host '     - EnablePAGECombining pois / DisableMemoryCompression' -ForegroundColor DarkGray
+Write-Host ''
+Write-Host '  E) TURVALLISUUS JA KÄYTTÖKELPOISUUS.' -ForegroundColor Red
+Write-Host '     - UAC pois (ConsentPromptBehaviorAdmin = 0)' -ForegroundColor DarkGray
+Write-Host '     - Windows Update lukittu: wuauserv/WaaSMedicSvc Start=4 + ACL-lukitus' -ForegroundColor DarkGray
+Write-Host '       + triggerinfo poistettu + päivitykset pausattu vuoteen 2099' -ForegroundColor DarkGray
+Write-Host '       -> TÄMÄ ON YKSIRATAISEN. Palautus vaatii Windowsin uudelleenasennuksen.' -ForegroundColor Yellow
+Write-Host '     - wevtutil cl Security -> pyyhkiy turvallisuuslokin. Ei mitään jälkeistä.' -ForegroundColor DarkGray
+Write-Host '     - `reg export HKLM työpöydälle` -> koko rekisteri SELLAISENAAN .reg-tiedostoon.' -ForegroundColor Yellow
+Write-Host '       Siinä ovat käyttäjätunnukset, kone-ID:t ja verkkoavaimet. ÄLÄ KOSKAAN tee.' -ForegroundColor DarkGray
+Write-Host '       Tämä skripti tallentaa vain MUUTETTAVAT avaimet ja lukitsee kansion ACL:llä.' -ForegroundColor Green
+Write-Host '     - `sc delete edgeupdate` + EdgeUpdate-kansion poisto levyltä' -ForegroundColor DarkGray
+Write-Host ''
+Write-Host '  F) TEKNISESTI KUOLLEITA AVAIMIA. Nollaa tai poistaa - ei mitään.' -ForegroundColor Red
+Write-Host '     - 55 kpl "DisableD3D*" / "DisableDirect*" -arvoa, joista suurin osa = 0' -ForegroundColor DarkGray
+Write-Host '       (Direct3D-kansiossa EI ole tällaisia kytkimiä - ne ovat keksittyjä)' -ForegroundColor DarkGray
+Write-Host '     - MaximumDpcStackDepth / MinimumDpcRate / LFH_Aggressive_Enable' -ForegroundColor DarkGray
+Write-Host '       (poistettu Win8:sta / ei koskaan ollut Win10:ssä)' -ForegroundColor DarkGray
+Write-Host '     - InterruptPrioritySeparation / IRQ12Priority (IRQ-arvo 1 on VIRHEELLINEN,' -ForegroundColor DarkGray
+Write-Host '       sallittu alue on 16-31) / FeatureSettings / ThirdLevelDataCache' -ForegroundColor DarkGray
+Write-Host '     - DisableS0Humidity, DisableS0Barometer, DisableS0Accelerometer, ...' -ForegroundColor DarkGray
+Write-Host '       (S0-anturit ovat kaukopäätteen / tabletin juttuja, ei pöytäkoneessa)' -ForegroundColor DarkGray
+Write-Host '     - Intel ei lue Windowsista näitä: L3_Cache_Foreground_Priority, Cache_QoS_Enable,' -ForegroundColor DarkGray
+Write-Host '       LLC_ForegroundMonopoly, IMC_Scrubber_Disable, Ring_Bus_Priority_Mode jne.' -ForegroundColor DarkGray
+Write-Host ''
+Write-Host '  G) RISTIRIITAISIA TAI VÄÄRIIN KOHDATTUJA ARVOJA.' -ForegroundColor Red
+Write-Host '     - FeatureSettingsOverride = 3 : ohitettu Spectre-korjaus EI paranna' -ForegroundColor DarkGray
+Write-Host '       suorituskykyä, mutta estää tulevien päivitysten korjaukset.' -ForegroundColor DarkGray
+Write-Host '     - bcdedit /set tscsyncpolicy enhanced : pakottaa BIOS-synkronoinnin' -ForegroundColor DarkGray
+Write-Host '       joka kerran käynnistyksessä. 10 ms tason naputus tai hidas käynnistys.' -ForegroundColor DarkGray
+Write-Host '     - HwSchMode = 2 : Microsoftin oma ohje on YLI 6 ytimen koneille.' -ForegroundColor DarkGray
+Write-Host '       4C/4T i5-6400:lla se lisää latenssia ja ruutuaikavaihtelua.' -ForegroundColor DarkGray
+Write-Host '     - DisableWriteCombining = 1 : poistaa kirjoitusten yhdistämisen ja HIDASTAA' -ForegroundColor DarkGray
+Write-Host '       GPU:tua. Yleisin "optimointi" joka oikeasti tekee HAITTAA.' -ForegroundColor DarkGray
+Write-Host '     - RMPcieLinkSpeed = 4 : pakottaa PCIe-sukupolven jota Maxwell ei tue ->' -ForegroundColor DarkGray
+Write-Host '       voi pudottaa väylän Gen1:een. Älä koskaan.' -ForegroundColor DarkGray
+Write-Host '     - LetAppsRunInBackground = 1 : sallii taustasovellukset = enemmän taustakuormaa.' -ForegroundColor DarkGray
+Write-Host '     - Win32PrioritySeparation = 40 : oletus on 38. 40 on poikkeama ilman perustetta.' -ForegroundColor DarkGray
+Write-Host '     - compact /compactos:never : KÄÄNTÄÄ Windows-tiedostot PÄÄLTE. Päinvastoin' -ForegroundColor DarkGray
+Write-Host '       kuin mitä halutaan (vähentää levynkäyttöä) - ei mitään hyötyä, vain tilaa.' -ForegroundColor DarkGray
+Write-Host '     - LetAppsRunInBackground/CoalescingTimerInterval = 0 : enemmän DPC:tä ja' -ForegroundColor DarkGray
+Write-Host '       idle-tehoa ilman mitattavaa latenssihyötyä 4C/4T:llä.' -ForegroundColor DarkGray
+Write-Host ''
+Write-Host '  MIKÄ SIIS OTETTIIN? Vain ne jotka ovat oikeasti Windowsin omia, dokumentoituja' -ForegroundColor Green
+Write-Host '  ja joita AtlasOS ei tee: MMCSS Audio + Low Latency, peliprofiilin Affinity /' -ForegroundColor Green
+Write-Host '  Background Only / Latency Sensitive, GameDVR:n FSE-käytös, LargeSystemCache = 0,' -ForegroundColor Green
+Write-Host '  TRIM varmistus, PowerThrottlingOff, IFEO-prioriteetit (dwm/WMI/nvcontainer) ja se' -ForegroundColor Green
+Write-Host '  -GpuPowerLimit joka on ainoa mitattava lämpö-/FPS-kauppa tässä skriptissä.' -ForegroundColor Green

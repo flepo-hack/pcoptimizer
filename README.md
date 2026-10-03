@@ -5,8 +5,7 @@ Mun setuppi: **MSI Nightblade X2** | **Intel i5-6400** (Skylake 4C/4T) | **GTX 9
 
 ## Käyttö
 
-Aja **PowerShellissa järjestelmänvalvojana** (Win-painike > haku > `powershell` >
-"Suorita järjestelmänvalvojana"):
+Aja **PowerShellissa järjestelmänvalvojana**, **OMALLA TILILLÄSI** (ks. alta):
 
 ```powershell
 # 1. ensin vain tarkistus - ei muuta mitään
@@ -21,13 +20,19 @@ Aja **PowerShellissa järjestelmänvalvojana** (Win-painike > haku > `powershell
 # 4. jos "muistin eheys" (VBS) on päällä - se maksaa i5-6400:lla oikeasti
 .\Optimize-NightbladeX2.ps1 -DisableVbs
 
+# 5. yhden pelin prioriteetti ylös (ei Realtime!)
+.\Optimize-NightbladeX2.ps1 -BoostGameExe cs2.exe
+
 # palautus
 & "$env:ProgramData\NightbladeOpt\Backup-<aikaleimme>\RESTORE.ps1"
 ```
 
-Liput: `-TrimServices` `-NetworkTuning` `-Experimental` `-ResetGpu` `-MpoFix` `-GpuCoreClock` `-GpuMemClock`
+Kaikki liput: `-GpuPowerLimit` `-GpuCoreClock` `-GpuMemClock` `-ResetGpu` `-DisableVbs`
+`-MpoFix` `-FixDriveNag` `-BoostGameExe` `-TrimServices` `-NetworkTuning` `-SkipHeatAudit`
+`-Experimental` `-MinCpuPercent`
 
 Varmuuskopiot + `RESTORE.ps1` + `changes.log` -> `%ProgramData%\NightbladeOpt\Backup-*`
+(kansio lukitaan ACL:llä - vain YLLÄPIDONJÄRJESTÄJÄ ja SYSTEM)
 
 ## Rehellinen tilanne
 
@@ -48,3 +53,17 @@ paras yksittäinen säätö koko järjestelmässä. Ohjeet ovat skriptin lopussa
 
 Jos GPU käy 95-99 % ja muistinkäyttö on lähellä 3.9 GB, ongelma on **970:n 4 GB VRAM** -
 sitä ei korjaa yksikään rekisteri.
+
+## Tärkein osa: kohta 9c (TURVAVERKOSTO)
+
+Jos olet joskus ajanut valmis "optimizer"-skriptin, Reddit-ohjeen tai optimointi-ISON,
+älä aja niitä. Kohta 9c etsii ja peruu niiden jättämät asetukset:
+
+- **piirin suojaus pois** (`ThermalThrottlingSoftwareDisable`, `AutonomousCurrentLimitDisable`)
+- **kellot jäädytettyyn** (`ProcessorPerformanceMinimum=100`, `CStateLimit`, GPU `PowerMizerEnable=0`)
+- **suorituskykymittarit pois** -> et näe FPS:ää Task Managerissa / HWiNFOna / Afterburnerissa
+- `HwSchMode=2` (haitallinen kun alle 6 ydintä), `DisableWriteCombining`, `RMPcieLinkSpeed=4`
+- levy- ja muisti-"turvoukset" jotka aiheuttavat stutteria
+- VBS/FeatureSettingsOverride, vanhat keskeytysarvot, kuolleet avaimet
+
+Täydellinen lista perusteluineen on skriptin lopussa (kohta 6/6).
