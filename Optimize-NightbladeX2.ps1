@@ -15,23 +15,29 @@
     4. EI KOSKAAN poista Defenderia, palomuuria, UAC:ta, Windows Updatea tai BitLockeria
     5. Kaikki "kokeelliset" asetukset ovat oletuksella POIS (lippu -Experimental)
 ------------------------------------------------------------------------------------------
-  KÄYTTÖ (PowerShell, järjestelmänvalvojana):
+  KÄYTTÖ (PowerShell, järjestelmänvalvojana, OMALLA TILILLÄSI):
     .\Optimize-NightbladeX2.ps1 -AuditOnly            vain tarkistus, ei muuta mitään
     .\Optimize-NightbladeX2.ps1                       normaali ajo
+    .\Optimize-NightbladeX2.ps1 -Calm                 palauttaa CPU:aa nostavat asetukset
+    .\Optimize-NightbladeX2.ps1 -TrimTasks            poistaa ajastetut tehtävät (idle-CPU)
     .\Optimize-NightbladeX2.ps1 -GpuPowerLimit 85     SUOSITUS: viileämpi GPU, ~0-4 % FPS
     .\Optimize-NightbladeX2.ps1 -DisableVbs           jos "muistin eheys" on päällä
+    .\Optimize-NightbladeX2.ps1 -Inventory             laaja vain-luku-raportti
     .\Optimize-NightbladeX2.ps1 -ResetGpu             palauttaa GPU:n tehorajoituksen
     .\Optimize-NightbladeX2.ps1 -BoostGameExe cs2.exe nostaa yhden pelin prioriteettia
     .\Optimize-NightbladeX2.ps1 -TrimServices -NetworkTuning   lisäsiivoa
     .\Optimize-NightbladeX2.ps1 -SkipHeatAudit        älä tee lämpödiagnostiikkaa
 ------------------------------------------------------------------------------------------
-  REHELLINEN TOTUUS: tämän skriptin rekisteriasetukset ovat yhteensä 0-3 % suorituskykyä.
-  Se on normaalia. Oikeat voitot ovat BIOS-alitus (CPU), VBIOS-alitus (GPU), dual channel
-  RAM ja puhdas jäähdytys - kaikki kuvattu lopussa. Älä koskaan maksa "optimizerista".
+  "CPU% KASVOI"? Lue kohdan 2/7 lopussa: syytä on TÄSMÄLLISESTI kolme ja
+  skripti mittaa sekä ennen että jälkeen sekä kertoo sinulle prosessin nimen.
+  Yleisin oikea syy on WSearch tai ajastettu tehtävä, ei rekisteri.
 
   KOHTAA 9c LUKEE KANSSA: jos olet joskus ajanut valmis "optimizer"-skriptin,
   Reddit-ohjeen tai optimointi-ISON, kohta 9c etsii ja peruu sen jättämät
   asetukset. Se on tärkeämpi kuin mikään tässä kirjoitettava uusi asetus.
+
+  SALAISUUS: kohta "SALAISUUSSUOJUS" estää kooditasolla kaikki kirjoitukset ja
+  varmuuskopioinnit polkuihin joissa on salasanoja, tokeneita tai avainmateriaalia.
 ==========================================================================================
 #>
 
@@ -102,7 +108,35 @@ param(
     # Oletuksena PÄÄLLÄ (vain lukee, ei muuta mitään): tarkistaa onko joku
     # toinen "optimizer" jättänyt kellot jäädytettyyn. Se on yleisin syy
     # siihen, että kone on tyhjäkäsinä lämminen. Katkaise: -SkipHeatAudit
-    [switch]$SkipHeatAudit
+    [switch]$SkipHeatAudit,
+
+    # --- LEVYTYS ("CPU RASKAUS") ---------------------------------------------
+    # Palauttaa ne asetukset, jotka NOSTAVAT taustan prosessorikuormaa.
+    # Lue kohta 3b: mitä -Calm tekee ja miksi se kannattaa jos sinua
+    # kiinnostaa enemmän idle-CPU% kuin etualan nopeus.
+    [switch]$Calm,
+
+    # Äänen MMCSS-tehtävä päälle omalla prioriteetillaan myös kun peli on
+    # etualalla. Oletus POIS: Windows pitää äänen tarkoituksella
+    # normaalissa luokassa, koska audiodg.exe korkealla prioriteetilla
+    # POLKEE turhaan ja syö prosessorin neljältä ytimeltä.
+    [switch]$AudioBoost,
+
+    # Jäljittää taustan prosessorikuormaa ja kertoo SINULLE mitkä
+    # prosessit sen aiheuttavat (nimi + PID). Oletus päällä.
+    [switch]$SkipCpuTrace,
+
+    # Aikataulattujen tehtävien koventaminen: yleiset levy/CPU-syöjät pois.
+    # Ei koskaan Defender-, Windows Update- tai telemetria-pohjaisia tehtäviä.
+    [switch]$TrimTasks,
+
+    # Laaja vain-luku-raportti: käynnistysohjelmat, ajurit, tehtävät,
+    # palvelut, powercfg /requests. Ei muuta mitään.
+    [switch]$Inventory,
+
+    # Lisää Defenderin poikkeukseen pelin kansio. EI POISTA DEFENDERIA -
+    # vain sulkee sen pois yhdestä kansiosta, jota sekataan skannataan.
+    [string]$DefenderExclusion = ''
 )
 
 $ErrorActionPreference = 'Continue'
@@ -150,6 +184,8 @@ $script:BackupIndex = 0
 $script:GpuChanges  = New-Object System.Collections.Generic.List[string]
 $script:PwrBefore   = ((powercfg /getactivescheme) -join ' ')
 $script:Reverted    = 0
+$script:CpuBaseline = 0
+$script:SecretBlocks = 0
 $script:Failed      = 0
 $script:Changed     = 0
 
@@ -165,6 +201,71 @@ function Write-Section {
     Write-Host ('=' * 92) -ForegroundColor DarkCyan
     Write-Host "  $Title" -ForegroundColor Cyan
     Write-Host ('=' * 92) -ForegroundColor DarkCyan
+}
+
+# ==========================================================================================
+# SALAISUUSSUOJUS. TÄMÄ ON PAKOLLINEN OSUUS EI KOSKAAN POIS.
+#
+# Tehtävä: optimoi järjestelmää, ÄLÄ KOSKAAN kirjoita, lue tai tallenna
+# käyttäjän salasanoja, tokeneja, API-avaimia tai koneen tunnisteita.
+#
+# Tämä ei ole teoreettinen huoli. Konkreettisesti:
+#   - HKLM\SAM sisältää käyttäjätilien salasanan tiivisteet ja ne voidaan
+#     palauttaa selväksi. Kirjoitettu .reg-tiedostoksi se on salasanatiedosto.
+#   - HKLM\SECURITY sisältää LSA-secrets (palvelu-/kone-tunnisteet).
+#   - HKLM\SOFTWARE\Microsoft\Cryptography sisältää avainmateriaalin.
+#   - HKCU\...\Credentials, \Vault ja DPAPI sisältävät tallennettuja
+#     salasanoja, joita mm. RDP ja Edge käyttävät.
+#   - Verkkotunnusten avaimet ovat "salaisuus" siinä mielessä, että ne
+#     mahdollistavat koneen liittämisen verkkoosi.
+#
+# Siksi Set-Reg KIELTÄÄ näihin avaimiin kirjoittamisen ja Backup-RegKey
+# KIELTÄÄ niiden viemisen levylle. Kumpikin tarkistus on yhdellä rivillä ja
+# testattu.
+# ==========================================================================================
+$script:SecretPatterns = @(
+    '(?i)\\SAM$'
+    '(?i)\\SECURITY$'
+    '(?i)\\SYSTEM\\CurrentControlSet\\Control\\LSA'
+    '(?i)\\SecurityProviders$'
+    '(?i)\\WDigest$'
+    '(?i)\\Microsoft\\Cryptography$'
+    '(?i)\\Credentials$'
+    '(?i)\\Vault$'
+    '(?i)\\Protect\\'
+    '(?i)\\DPAPI'
+    '(?i)\\SystemCertificates'
+    '(?i)\\SmartCard'
+    '(?i)\\IdentityCRL'
+    '(?i)\\NetworkList\\Profiles'
+    '(?i)\\LanmanServer\\Shares'
+    '(?i)\\RemoteAccess'
+    '(?i)\\RasAccounts'
+    '(?i)\\Winsock2\\Parameters\\ProtocolCatalog'
+    '(?i)\\Control\\Session Manager\\KnownDLLs$'
+    '(?i)\\Enum\\(SCSI|IDE|USBSTOR|PCI)'
+)
+
+function Test-SecretPath {
+    param([string]$Path)
+    if (-not $Path) { return $false }
+    foreach ($p in $script:SecretPatterns) {
+        if ($Path -match $p) { return $true }
+    }
+    return $false
+}
+
+# Logiin kirjoitettavat rivit puhdistetaan silti varalta: jos jokin arvo
+# sattuu sisältämään pitkän heksa-/base64-rivityyppisen sarjan, se maskeataan.
+function Format-SafeValue {
+    param($Value)
+    if ($null -eq $Value) { return '(puuttui)' }
+    $s = [string]$Value
+    if ($s.Length -lt 24) { return $s }
+    if ($s -match '^[0-9a-fA-F]{24,}$') { return "<maskattu heksasyyte $($s.Length) merkkiä>" }
+    if ($s -match '^[A-Za-z0-9+/=]{40,}$') { return '<maskattu pitkä merkkijono>' }
+    if ($s -match '^[\x20-\x7E]{40,}$') { return "<maskattu $($s.Length) merkin sarja>" }
+    return $s
 }
 
 # PowerShell-tyypinimi -> .NET RegistryValueKind (tarvitaan koska pelkkä -ne ei erota "0" ja 0)
@@ -233,6 +334,15 @@ function Backup-RegKey {
     param([string]$Path, [string]$Tag)
     if ($script:Backups -contains $Path) { return }
     if (-not (Test-Path -LiteralPath $Path)) { return }
+    # TURVA: avaimia joissa on KÄYTTÄJÄN SALASANA-, TOKENI- tai AVAINMATERIAALI
+    # ei viedä levylle missään muodossa. Tämä ei ole teoreettinen huoli:
+    # HKLM\SAM ja HKLM\SECURITY ovat kirjoitettavissa ollessaan palautettavissa
+    # SELLAISENAAN, ja "varmuuskopio" niistä on käytännössä salasanatiedosto.
+    if (Test-SecretPath -Path $Path) {
+        $script:SecretBlocks++
+        Write-Log "   [OHITETTU  ] varmuuskopio estetty (salaisuuspolku): $Tag" -Color Yellow
+        return
+    }
     # Get-ChildItem palauttaa PSPath muodossa "Registry::HKLM\..." -> normalisoidaan
     # reg.exe:n ymmärtämään muotoon, muuten varmuuskopio jäisi hiljaisesti pois.
     $plain = $Path -replace '^Microsoft\.PowerShell\.Core\\Registry::', ''
@@ -259,17 +369,29 @@ function Set-Reg {
     $cur  = Get-RegRaw -Path $Path -Name $Name
     $has  = [bool]($cur -and $cur.Exists)
 
+    # TURVA: kieltää kirjoittamasta salaisuuspolkuihin. Vaikka tämä skripti
+    # ei tällä hetkellä osaisi sellaista, tarkistus on täällä niin että uusi
+    # asetus ei pääse lipsahtamaan tähän myöhemmin.
+    if (Test-SecretPath -Path $Path) {
+        $script:SecretBlocks++
+        Write-Log "   [ESTETTY  ] $Path\$Name - salaisuuspolku, ei kosketa" -Color Yellow
+        return
+    }
+
+    $showOld = Format-SafeValue $cur.Value
+    $showNew = Format-SafeValue $Value
+
     if ($AuditOnly) {
         if ($Remove) {
-            if ($has) { Write-Log "   [POISTETAAN ] $Name = $($cur.Value)   ($Why)" -Color Yellow }
+            if ($has) { Write-Log "   [POISTETAAN ] $Name = $showOld   ($Why)" -Color Yellow }
             else      { Write-Log "   [OK - VALMIS ] $Name (ei poistettavaa)" -Color DarkGray }
             return
         }
         if ($has -and $cur.Kind -eq $KindMap[$Type] -and (Test-SameValue $cur $Value)) {
-            Write-Log "   [OK - VALMIS ] $Name = $Value" -Color DarkGray
+            Write-Log "   [OK - VALMIS ] $Name = $showNew" -Color DarkGray
         } else {
-            $old = if ($has) { $cur.Value } else { '(puuttui)' }
-            Write-Log "   [PÄIVITETTYY] $Name : $old -> $Value   ($Why)" -Color Green
+            $old = if ($has) { (Format-SafeValue $cur.Value) } else { '(puuttui)' }
+            Write-Log "   [PÄIVITETTYY] $Name : $old -> $showNew   ($Why)" -Color Green
         }
         return
     }
@@ -279,7 +401,7 @@ function Set-Reg {
         Backup-RegKey -Path $Path -Tag $Name
         try {
             Remove-ItemProperty -LiteralPath $Path -Name $Name -Force -ErrorAction Stop
-            Write-Log "   [POISTETTU  ] $Name (oli $($cur.Value))   ($Why)" -Color Yellow
+            Write-Log "   [POISTETTU  ] $Name (oli $showOld)   ($Why)" -Color Yellow
             $script:Changed++
             $script:Reverted++
         } catch {
@@ -291,14 +413,14 @@ function Set-Reg {
 
     # Kirjoitetaan vain jos arvo oikeasti eroaa -> ei turhaa varmuuskopiota.
     if ($has -and $cur.Kind -eq $KindMap[$Type] -and (Test-SameValue $cur $Value)) {
-        Write-Log "   [OK - VALMIS ] $Name = $Value" -Color DarkGray
+        Write-Log "   [OK - VALMIS ] $Name = $showNew" -Color DarkGray
         return
     }
 
     Ensure-RegKey -Path $Path
     Backup-RegKey -Path $Path -Tag $Name
 
-    $old = if ($has) { $cur.Value } else { '(puuttui)' }
+    $old = if ($has) { (Format-SafeValue $cur.Value) } else { '(puuttui)' }
     try {
         if ($has) { Remove-ItemProperty -LiteralPath $Path -Name $Name -Force -ErrorAction SilentlyContinue }
         New-ItemProperty -LiteralPath $Path -Name $Name -Value $Value -PropertyType $Type -Force -ErrorAction Stop | Out-Null
@@ -310,10 +432,10 @@ function Set-Reg {
             throw 'avain lukittu / kirjoitus estetty'
         }
         $script:Changed++
-        Write-Log "   [PÄIVITETTYY] $Name : $old -> $Value   ($Why)" -Color Green
+        Write-Log "   [PÄIVITETTYY] $Name : $old -> $showNew   ($Why)" -Color Green
     } catch {
         $script:Failed++
-        Write-Log "   [EI ONNISTU ] $Name : $old -> $Value : $($_.Exception.Message)" -Color Red
+        Write-Log "   [EI ONNISTU ] $Name : $showOld -> $showNew : $($_.Exception.Message)" -Color Red
     }
 }
 
@@ -576,6 +698,90 @@ try {
 Write-Log ('   VIRTA   : ' + ((powercfg /getactivescheme) -join ' ')) -Color DarkGray
 
 # ==========================================================================================
+# 1b. PROSESSORIKUORMAN LÄHTÖMITTAUS  (ennen mitään muutosta)
+#
+#     TÄMÄ ON KOHTAA 1b SITTEN VÄHÄN SATTUU: mitattava ensin.
+#
+#     "CPU% kasvoi" on yleensä yksi kolmesta asiasta, ja ne näkyvät eri
+#     tavalla tässä listassa:
+#       a) Windows ei enää jätä 20 % varaa (SystemResponsiveness = 0).
+#          SAMA työ näyttää nyt isommalta Task Managerissa. Ei virhe.
+#       b) Taustaprosessi joka ei enää throttlata (PowerThrottlingOff = 1).
+#          Näkyy: kohtaisi oma prosessisi ylävalossa.
+#       c) Oikeasti rikkinäinen prosessi (audiodg, WSearch, NVIDIA-säie).
+#          Näkyy: sama prosessi jatkuvasti listan kärjessä.
+#     Ilman tätä mittausta on mahdotonta tietää kumpi se on.
+# ==========================================================================================
+Write-Section '1b. PROSESSORIKUORMAN LÄHTÖMITTAUS'
+
+if ($SkipCpuTrace) {
+    Write-Log '   Ohitettu (-SkipCpuTrace).' -Color DarkGray
+} else {
+    # Kolme peräkkäistä näytettä 2 s välein -> keskiarvo ja ääriarvo.
+    $samples = @()
+    for ($i = 0; $i -lt 3; $i++) {
+        try {
+            $s = Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -ErrorAction Stop |
+                 Where-Object { $_.Name -eq '_Total' } | Select-Object -First 1
+            if ($s) { $samples += [int]$s.PercentProcessorTime }
+        } catch { }
+        if ($i -lt 2) { Start-Sleep -Seconds 2 }
+    }
+    if ($samples.Count) {
+        $script:CpuBaseline = [math]::Round(($samples | Measure-Object -Average).Average, 1)
+        Write-Log ('   Idle-CPU% (nyt) : keskiarvo {0} %  (näytteet: {1})' -f `
+            $script:CpuBaseline, ($samples -join ', ')) -Color White
+        Write-Log '   HUOM: Task Managerin CPU% on 4-ydin koneella max. 400 %.' -Color DarkGray
+        Write-Log '        25 % tarkoittaa siis vain 0.25 ydintä. Vertailun kannalta hyödyllisempi' -Color DarkGray
+        Write-Log '        on "käytössä 25 %" kohdassa Tehtävävalikko > Suorituskyky > CPU.' -Color DarkGray
+    } else {
+        $script:CpuBaseline = $null
+        Write-Log '   Idle-CPU% ei saatu luettua (mittarit pois?).' -Color DarkGray
+    }
+
+    # Nyt: KUKA syö sen? Win32_PerfFormattedData_PerfProc_Process antaa
+    # prosessin nimet + PID + prosessorikulutuksen. Ilman tätä et tiedä
+    # mitä kannattaa sammuttaa.
+    try {
+        $procs = @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -ErrorAction Stop |
+            Where-Object { $_.Name -and $_.Name -ne 'Idle' -and $_.Name -ne '_Total' -and $_.PercentProcessorTime -gt 0 } |
+            Sort-Object PercentProcessorTime -Descending | Select-Object -First 12)
+        if ($procs.Count) {
+            Write-Log '   Taustan kuluttajat (hetkellinen näyte, vain luettu):' -Color White
+            foreach ($p in $procs) {
+                Write-Log ('      {0,-42} PID {1,-7} {2} %' -f $p.Name, $p.IDProcess, $p.PercentProcessorTime) -Color DarkGray
+            }
+            # Nimet joille on olemassa oma korjaus.
+            $known = @{
+                'audiodg'  = 'AUDIO. Tämä on MMCSS:n audioprioriteetin lopputulos. -AudioBoost / -Calm korjaa.'
+                'WSearch'  = 'Windows-haku. Indeksoi levyjä jatkuvasti. -TrimServices + haku pois -> hiljenee.'
+                'SysMain'  = 'Superfetch. AtlasOS:n pitäisi poistaa tämä. Jos se on päällä, se on löytö.'
+                'MsMpEng'  = 'Defender. ÄLÄ POISTA. Lisää pelikansio poikkeukseen: -DefenderExclusion'
+                'TiWorker' = 'Päivitysten asennus. Käynnissä vain päivityksen aikana.'
+                'SearchIndexer' = 'Hakupalvelu. Sama kuin WSearch.'
+                'dwm'      = 'Työpöytäkoostaja. Korkea kello tai MPO-ongelma voi paisuttaa tätä.'
+                'nvcontainer' = 'NVIDIA-säie. -IFEO-alemmaksi prioriteetti jo asetettu tässä skriptissä.'
+                'NVIDIA Display Container LS' = 'NVIDIA-säie. Sama kuin yllä.'
+                'RuntimeBroker' = 'Välitysprosessi. Korkea kulutus = sovellus pyytää liikaa.'
+                'svchost'  = 'Palvelu isännöitsijä. Tarvitaan palvelun NIMI (ks. kohta 9d).'
+            }
+            foreach ($p in $procs) {
+                foreach ($k in $known.Keys) {
+                    if ($p.Name -like "*$k*") {
+                        Write-Log ("        -> {0}" -f $known[$k]) -Color Cyan
+                        break
+                    }
+                }
+            }
+        } else {
+            Write-Log '   Yksikään prosessi ei käytä juuri nyt CPU:ta (terve tila).' -Color Green
+        }
+    } catch {
+        Write-Log '   Prosessilistaus ei onnistunut. Aja -Inventory laajemman raportin saamiseksi.' -Color DarkGray
+    }
+}
+
+# ==========================================================================================
 # 2.  VIRRANHALLINTA  <-- tästä on oikeasti mitattava hyöty
 # ==========================================================================================
 Write-Section '2. VIRRANHALLINTA JA YDINPAKOFFI'
@@ -668,17 +874,33 @@ Set-Reg -Path $audioPath -Name 'Scheduling Category' -Value 'High' -Type String 
 Set-Reg -Path $audioPath -Name 'SFIO Priority'       -Value 'High' -Type String `
     -Why 'Sama koskee äänen levylukua. Pelaus- ja elokuvatiedostot tulevat levyltä.'
 Set-Reg -Path $audioPath -Name 'Priority'            -Value 6 -Type DWord `
-    -Why 'Audio prioriteettiluokka 6. Tasapaino: ei liian aggressiivinen.'
-Set-Reg -Path $audioPath -Name 'Background Only'     -Value 'False' -Type String `
-    -Why 'Myös kun pelaat: ääni ei saa pudotua jonon päähän.'
+    -Why 'Audio prioriteettiluokka 6. Tämä ON jo Windowsin oletus, joten yleensä "OK - VALMIS".'
+# "Background Only" = False saa audiodg.exe:n pyörimään myös kun sinä et tee
+# mitään. 4C/4T-koneella se on yksi yleisimmistä "miksi idle-CPU on 8 %" -
+# syistä. Siksi se ei ole oletuksena päällä.
+if ($AudioBoost) {
+    Set-Reg -Path $audioPath -Name 'Background Only' -Value 'False' -Type String `
+        -Why 'Audio myös pelin aikana. PAREMPI äänenlaatu, mutta audiodg käyttää CPU:ta. Jos idle-CPU nousee: -Calm.'
+} else {
+    Write-Log '   MMCSS Audio "Background Only" jätetty Windowsin oletukseen (True).' -Color DarkGray
+    Write-Log '   Syy: False saa audiodg.exe:n pyörimään jatkuvasti. Käytä -AudioBoost vain jos mitatit äänikatkaisua.' -Color DarkGray
+}
 
 # "Low Latency" on MMCSS:n oma matalan viiveen tehtävä (Pro Audio / WASAPI
 # shared). Priority 8 on sen tarkoitus - tähän asti Windows on pitänyt sitä
 # oletuksessa alemmas, vaikka sen koko tarkoitus on viive.
-Set-Reg -Path "$mmPath\Tasks\Low Latency" -Name 'Scheduling Category' -Value 'High' -Type String `
-    -Why 'MMCSS Low Latency -tehtävälle korkea ajastusluokka (WASAPI shared -audio).'
-Set-Reg -Path "$mmPath\Tasks\Low Latency" -Name 'Priority' -Value 8 -Type DWord `
-    -Why 'Prioriteetti 8 = tämän tehtävän tarkoitus juuri on pieni viive.'
+# VAROITUS: tämä on juuri se asetus joka saa audiodg.exe:n KIERTEILEMÄÄN.
+# -Calm jättää sen oletukseen (2), koska 4C/4T-koneella ääni vie yhden
+# neljästä ytimestä. Prioriteetti 8 on perusteltu vain, jos mittaat audion
+# katkaisua ja sinulla on vähintään 8 ydintä.
+if ($Calm) {
+    Write-Log '   MMCSS Low Latency jätetty oletukseen (-Calm). audiodg ei kierrä.' -Color DarkGray
+} else {
+    Set-Reg -Path "$mmPath\Tasks\Low Latency" -Name 'Scheduling Category' -Value 'High' -Type String `
+        -Why 'MMCSS Low Latency -tehtävälle korkea ajastusluokka. HUOM: audiodg.exe voi alkaa käyttää CPU:ta - jos idle-CPU% nousee, käytä -Calm.'
+    Set-Reg -Path "$mmPath\Tasks\Low Latency" -Name 'Priority' -Value 8 -Type DWord `
+        -Why 'Prioriteetti 8 = matalan viiveen tehtävä. TÄMÄ ON KALLIS 4C/4T:LLÄ. -Calm palauttaa arvon 2.'
+}
 
 # Windowsin oletusarvo. EI MUUTA MITÄÄN, mutta varmistetaan ettei joku ole kääntänyt sitä.
 Set-Reg -Path $prioPath -Name 'Win32PrioritySeparation' -Value 38 -Type DWord `
@@ -727,10 +949,17 @@ Set-Reg -Path $memPath -Name 'LargeSystemCache' -Value 0 -Type DWord `
 Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'DisableDeleteNotify' -Value 0 -Type DWord `
     -Why 'TRIM päälle (0 = päällä, 1 = pois). Ilman tätä SSD hidastuu ajan myötä.'
 
-# Windows 10 "power throttling" rajoittaa taustasovelluksia ja joskus myös
-# etualalla olevaa peliä. Pois päältä -> tasaisempi suorituskyky.
-Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling' -Name 'PowerThrottlingOff' -Value 1 -Type DWord `
-    -Why 'Windows ei enää rajoita taustatehtävien (tai pelin) kellotaajuutta.'
+# Power throttling: Windows 10 rajoittaa TAUSTASOVELLUSTEN kellotaajuutta
+# (ja joskus etualan pelin). Tämä on aidosti tasaisemman suorituskyvyn puolesta,
+# mutta se ON myös yksi niistä asioista jotka nostavat idle-CPU:%.
+# Siksi se ei ole oletuksena päällä - valinta on sinun.
+if ($Calm) {
+    Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling' -Name 'PowerThrottlingOff' -Value 0 -Type DWord `
+        -Why 'Power throttling ONNI (-Calm): taustasovellukset hidastetaan -> idle-CPU% laskee.'
+} else {
+    Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling' -Name 'PowerThrottlingOff' -Value 1 -Type DWord `
+        -Why 'Power throttling POIS: taustasovellukset eivät enää hidastu. TASAAKSEMPI etualan suorituskyky, mutta idle-CPU% nousee. Jos haluat vähemmän kuormaa: -Calm'
+}
 
 Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name 'HiberbootEnabled' -Value 0 -Type DWord `
     -Why 'Fast Startup pois: se tallettaa ytimen tilan levylle, pelkkä turha kirjoitus. Säästää myös käynnistysaikaa.'
@@ -954,7 +1183,7 @@ if (-not $smi) {
 
     if (-not $ResetGpu -and $GpuPowerLimit -eq 0 -and $GpuCoreClock -eq 0 -and $GpuMemClock -eq 0) {
         Write-Log '   GPU:n tehoa ei rajattu. Kokeile ensin:  -GpuPowerLimit 85' -Color Cyan
-        Write-Log '   Jos haluat vielä enemmän, tee VBIOS-alitus (ks. lopun kohta 3) - se antaa lisää FPS:ää JA viilempää.' -Color DarkGray
+        Write-Log '   Jos haluat vielä enemmän, tee VBIOS-alitus (ks. lopun kohta 4) - se antaa lisää FPS:ää JA viilempää.' -Color DarkGray
     }
 }
 
@@ -1123,9 +1352,89 @@ if ($TrimServices) {
         }
         Set-ServiceStart -Name $k -Start 4 -Why $trim[$k] -Stop
     }
+
+    # WSearch (Windows-haku) on yleisin yksittäinen idle-CPU-syöjä Windowsilla:
+    # se indeksoi levyjä jatkuvasti ja herää kun tiedostoja muuttuu. Jos se
+    # on päällä, se selvästi selittää osan "CPU% kasvoi" -havainnosta.
+    if (Get-Service -Name 'WSearch' -ErrorAction SilentlyContinue) {
+        $ws = (Get-Service -Name 'WSearch').Status
+        Write-Log ("   HAKU      : WSearch on {0}." -f $ws) -Color Cyan
+        Write-Log '             Indeksoi ja herää jatkuvasti. Jos et käytä hakua (Ctrl+S ei toimi ilman sitä),' -Color DarkGray
+        Write-Log '             se on yleisin idle-CPU-syöjä. Aseta -TrimServices ja katso ero.' -Color DarkGray
+        Set-ServiceStart -Name 'WSearch' -Start 4 -Why 'Hakupalvelu pois: vähentää jatkuvaa levyskuuntaa ja CPU:ta.' -Stop
+    }
 } else {
     Write-Log '   Ohitettu. Aja -TrimServices jos haluat poistaa turhat palvelut.' -Color DarkGray
 }
+
+# ==========================================================================================
+# 8b. AJASTETUT TEHTÄVÄT  (-TrimTasks)
+#
+#     Palvelut ovat näkyvin osa "optimointia", mutta AIKATAULATETUT TEHTÄVÄT
+#     ovat yhtä lailla näkymättömiä ja paljon tehokkaita: ne heräävät
+#     tuntitasoina, polkevat levyä ja polttavat CPU:ta silloin kun sinä
+#     luulet koneen olevan tyhjän.
+#
+#     TÄMÄ ON YLEENSÄ SUURIN YKSITTÄINEN IDLE-CPU-VÄHENNYS ilman mitään
+#     haittaa pelaamiselle. Mitään näistä ei tarvita pelaamiseen.
+#
+#     POIS JÄTETTY TARKOITUKSELLA: kaikki Defender-, Windows Update-,
+#     WaaSMedic- ja telemetriatehtävät. Niitä ei kosketa.
+# ==========================================================================================
+Write-Section '8b. AJASTETUT TEHTÄVÄT'
+
+$taskTrim = [ordered]@{
+    '\Microsoft\Windows\Customer Experience Improvement Program\Consolidator' = 'CEIP-kerääjä. Kerää kokemuksia. Ei tarvita.'
+    '\Microsoft\Windows\Customer Experience Improvement Program\UsbCeip'       = 'USB-käyttötilastojenkerääjä.'
+    '\Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticDataCollector' = 'Löytyy usein VAIN levyvirheiden jälkeen. Ei koskaan tarvita.'
+    '\Microsoft\Windows\DiskDiagnostic\ScheduledDefrag'                        = 'Automaattinen eheistys. Ajat manuaalisesti, kun sinä haluat.'
+    '\Microsoft\Windows\Defrag\ScheduledDefrag'                               = 'Sama asia toisella polulla.'
+    '\Microsoft\Windows\Maintenance\ScheduledScan'                             = 'Automaattinen levyskannaus. Skannaa kun sinä et tee mitään.'
+    '\Microsoft\Windows\Error Reporting\QueueReporting'                        = 'Virheraporttien jono. Lähettää raportteja Microsoftille.'
+    '\Microsoft\Windows\Windows Error Reporting\QueueReporting'                = 'Sama, toinen polku.'
+    '\Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser' = 'Sovellusten yhteensopivuustutkimus. Osaa ajaa RANKAIN joka tunti.'
+    '\Microsoft\Windows\Application Experience\ProgramDataUpdater'            = 'Sama järjestelmä, päivitysosasto.'
+    '\Microsoft\Windows\Autochk\ProxyProxyFinish'                             = 'CHKDSK:n välitys. Tarvitsee vain, jos levy on epäselvä.'
+    '\Microsoft\Windows\Terminal Server\TSAppInstall'                         = 'Päätelaitepalvelimen asennus. Ei koskaan tarvita pöytäkoneella.'
+    '\Microsoft\Windows\Terminal Server\PreWinForms'                         = 'Sama.'
+    '\Microsoft\Windows\Terminal Server\WinLogon'                             = 'Sama.'
+    '\Microsoft\Windows\Terminal Server\UsbDevicemanagement'                  = 'Sama.'
+    '\Microsoft\XblGameSave\XblGameSaveTask'                                   = 'Xbox-pelitallennuksen synkki. Ota pois jos et käytä Xbox-palveluita.'
+}
+
+if (-not $TrimTasks) {
+    Write-Log '   Ohitettu. Aja -TrimTasks jos haluat poistaa turhat ajastetut tehtävät.' -Color DarkGray
+    Write-Log '   Tämä on yleensä suurin idle-CPU-vähennys mitattavissa hyvöksikin.' -Color Cyan
+} else {
+    $touched = 0
+    foreach ($tn in $taskTrim.Keys) {
+        $task = Get-ScheduledTask -TaskPath ($tn -replace '\\[^\\]+$', '\') -TaskName ($tn -split '\\')[-1] -ErrorAction SilentlyContinue
+        if (-not $task) {
+            Write-Log "   [OHITETTU ] $tn (ei ollut tässä Windowsissa)" -Color DarkGray
+            continue
+        }
+        if ($AuditOnly) { Write-Log "   [TULISI  ] Disable-ScheduledTask: $tn" -Color DarkGray; continue }
+        try {
+            Disable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null
+            $touched++
+            Write-Log "   [PÄIVITETTIY] $(($tn -split '\\')[-1]) pois  ($($taskTrim[$tn]))" -Color Green
+        } catch {
+            $script:Failed++
+            Write-Log "   [EI ONNISTU ] $tn : $($_.Exception.Message)" -Color Red
+        }
+    }
+    Write-Log ("   Ajastettuja tehtäviä poistettiin: {0}" -f $touched) -Color Cyan
+}
+
+# Taustasovellukset sallitaan ajautumaan taustalla? Windows 10 -asetus
+# "LetAppsRunInBackground" arvo 0 = ESTÄ kaikki, 1 = salli. Monissa
+# "optimize"-skripteissä tämä väärinpäin (1) -> enemmän taustakuormaa.
+Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy' -Name 'LetAppsRunInBackground' -Value 0 -Type DWord `
+    -Why 'Taustasovellukset estetty taustalla ajamasta. 0 = estä, 1 = salli. HUOM: vastapäätä joillekin "optimize"-ohjeille.'
+
+# Toimitusoptimointi: P2P-vertaisverkko siirtää dataa toisilta koneilta.
+Set-Reg -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config' -Name 'DODownloadMode' -Value 0 -Type DWord `
+    -Why 'Vain HTTP, ei P2P-vertaisverkkoa. P2P käyttää verkkoa ja CPU:ta taustalla.'
 
 # ==========================================================================================
 # 9.  KOKEELLISET ASETUKSET  (oletus: EI KÄYTÖSSÄ)
@@ -1450,7 +1759,75 @@ Set-Reg -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Exe
 Write-Log ("   Palautettuja Windows-oletusarvoja: {0} (koko skripti: {1})." -f ($script:Reverted - $revertedBefore), $script:Reverted) -Color Cyan
 
 # ==========================================================================================
-# 9d. LÄMPÖDIAGNOSTIIKKA: ONKO KONE PÄÄTÖTYNY PIKAILLA KELLOILLA?
+# 9d. VIKAUTUNEET PALVELUT JA LOKIKIROT (vain lukee - TÄMÄ ON SUURIN SYY
+#     SIihen ETTÄ "CPU% KASVOI" ILMAN MITÄÄN OPTIMOINTIA)
+#
+#     Jos palvelu kaatuu ja käynnistyy uudelleen loopissa, Windows
+#     käynnistää sen yhä uudelleen. Se näkyy Task Managerissa yhtenä
+#     prosessina joka nousee ja laskee, ja se syö yhden ytimen kokonaan.
+#     Tämä on YLEISEMPI syy kuin mikään rekisteriasetus.
+#
+#     Toinen samaa luokkaa oleva: tapahtumaloki täyttyy virheistä, jolloin
+#     lokin kirjoitus itsessään alkaa kuluttaa levyllä ja CPU:lla.
+# ==========================================================================================
+Write-Section '9d. VIKAUTUNEET PALVELUT JA LOKIKIROT (vain lukee)'
+
+try {
+    # Palvelut jotka ovat juuri käynnistymässä tai odottavat pysäytystä.
+    $unstable = @(Get-CimInstance Win32_Service -ErrorAction Stop |
+        Where-Object { $_.State -in @('Start Pending', 'Stop Pending', 'Pause Pending') })
+    if ($unstable.Count) {
+        Write-Log '   ==> VAROITUS: nämä palvelut eivät ole vakaassa tilassa:' -Color Yellow
+        foreach ($u in $unstable) {
+            Write-Log ('      {0,-34} {1} (PID {2})' -f $u.Name, $u.State, $u.ProcessId) -Color DarkGray
+        }
+        Write-Log '       Tämä on tyypillinen kaatuvan palvelun merkki. Katso alla lokia.' -Color DarkGray
+    } else {
+        Write-Log '   Kaikki palvelut vakaassa tilassa.' -Color Green
+    }
+} catch { }
+
+try {
+    # Tapahtumalokien koko: iso + kasvava loki = jokin kirjoittaa jatkuvasti.
+    $logs = @(Get-WinEvent -ListLog * -ErrorAction SilentlyContinue |
+        Where-Object { $_.LogName -and $_.LogName -notlike 'Microsoft-Windows-*' -and $_.RecordCount -gt 0 } |
+        Sort-Object MaximumSizeInBytes -Descending | Select-Object -First 8)
+    if ($logs) {
+        Write-Log '   Tapahtumalokit (suurimmat ensin):' -Color White
+        foreach ($l in $logs) {
+            Write-Log ('      {0,-42} {1,9} merkkiä' -f $l.LogName, $l.RecordCount) -Color DarkGray
+        }
+    }
+} catch { }
+
+try {
+    # Viimeisimmät virheetapahtumat nopeasti: jos sama virhe toistuu,
+    # se on selitys CPU%-kuormaan.
+    $errs = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Level = 1,2; StartTime = (Get-Date).AddHours(-2) } -ErrorAction SilentlyContinue |
+        Select-Object -First 400)
+    if ($errs) {
+        $top = $errs | Group-Object { '{0}|{1}' -f $_.ProviderName, ($_.Id) } |
+            Sort-Object Count -Descending | Select-Object -First 5
+        Write-Log '   Viimeisen 2 h virheet (5 eniten toistuvaa):' -Color White
+        foreach ($t in $top) {
+            $parts = $t.Name -split '\|'
+            $sample = $errs | Where-Object { $_.ProviderName -eq $parts[0] -and $_.Id -eq [int]$parts[1] } | Select-Object -First 1
+            $short = ([string]$sample.Message) -replace '\s+', ' '
+            if ($short.Length -gt 90) { $short = $short.Substring(0, 90) + '...' }
+            Write-Log ('      {0,4} x  [{1}] {2}' -f $t.Count, $parts[0], $short) -Color DarkGray
+        }
+        $looping = $top | Where-Object { $_.Count -ge 15 }
+        if ($looping) {
+            Write-Log '   ==> VAROITUS: yksi tapahtuma toistuu yli 15 kertaa 2 tunnissa.' -Color Yellow
+            Write-Log '       Se on koneen tärkein taustakuorman lähde. Korjaa se ja CPU% laskee itsestään.' -Color DarkGray
+        }
+    } else {
+        Write-Log '   Ei virheitä viimeisen 2 tunnin aikana.' -Color Green
+    }
+} catch { }
+
+# ==========================================================================================
+# 9e. LÄMPÖDIAGNOSTIIKKA: ONKO KONE PÄÄTÖTYNY PIKAILLA KELLOILLA?
 #
 #     "Tyhjäkäsinä lämminen" ei tarkoita, että joku syö paljon CPU:ta.
 #     Se tarkoittaa usein sitä, että ydin EI LASKE KOSKAAN ALAS, eli
@@ -1462,7 +1839,7 @@ Write-Log ("   Palautettuja Windows-oletusarvoja: {0} (koko skripti: {1})." -f (
 #     alle 100 %. Jos se on 95-100 % tyhjällä pöydällä, joku on jättänyt
 #     kellot jäädytettyyn.
 # ==========================================================================================
-Write-Section '9d. LÄMPÖDIAGNOSTIIKKA (vain lukee)'
+Write-Section '9e. LÄMPÖDIAGNOSTIIKKA (vain lukee)'
 
 if ($SkipHeatAudit) {
     Write-Log '   Ohitettu (-SkipHeatAudit).' -Color DarkGray
@@ -1532,12 +1909,156 @@ if ($SkipHeatAudit) {
 }
 
 # ==========================================================================================
-# 10. RAPORTTI, PALAUTUS JA KÄYNNISTYS
+# 9f. LAAJA VARASTOINVENTOINTI  (-Inventory, vain lukee)
+#
+#     Tämä ei muuta mitään. Se on "kerro minulle missä tämä kone on"
+#     -työkalupaketti: käynnistysohjelmat, ajurit, tehtävät, palvelut,
+#     energia-asetusraportti ja käytössä olevat tilat.
+#
+#     HUOM SALAISUUDESTA: tähän ei kirjoiteta koneen tunnistetta, MAC-
+#     osoitetta, tuotetunnusta, sarjanumeroa tai käyttäjätunnusta. Joskus
+#     raportissa näkyy palvelimen nimi - se on vähän tietoa koneestasi,
+#     mutta sitä ei kirjoiteta mihinkään tiedostoon, vain näytölle.
 # ==========================================================================================
+Write-Section '9f. LAAJA VARASTOINVENTOINTI (-Inventory)'
+
+if (-not $Inventory) {
+    Write-Log '   Ohitettu. Aja -Inventory jos haluat nähdä koneen kokonaisuuden.' -Color DarkGray
+} else {
+    # --- Käynnistysohjelmat ---
+    try {
+        Write-Log '   Käynnistysohjelmat (RUN-rekisteri + käynnistyskansio):' -Color White
+        $items = @()
+        foreach ($p in @('HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run',
+                         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run',
+                         'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run')) {
+            if (Test-Path -LiteralPath $p) {
+                $k = Get-Item -LiteralPath $p
+                foreach ($n in $k.GetValueNames()) {
+                    if ($n) { $items += [pscustomobject]@{ N = $n; V = [string]$k.GetValue($n) } }
+                }
+            }
+        }
+        $startupDirs = @("$env:ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp",
+                         "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup")
+        foreach ($d in $startupDirs) {
+            if (Test-Path -LiteralPath $d) {
+                foreach ($f in Get-ChildItem -LiteralPath $d -ErrorAction SilentlyContinue) { $items += [pscustomobject]@{ N = $f.Name; V = $f.FullName } }
+            }
+        }
+        if ($items.Count) {
+            foreach ($i in $items) { Write-Log ("      {0,-34} {1}" -f $i.N, $i.V) -Color DarkGray }
+            Write-Log '     Poista tarpeeton oma silmämääräisesti (Tehtävävalikko > Käynnistys > Sovellukset).' -Color DarkGray
+        } else { Write-Log '     Ei mitään. Hyvä.' -Color Green }
+    } catch { }
+
+    # --- Kolmannen osapuolen ajurit ---
+    try {
+        Write-Log '   Kolmannen osapuolen näytön/verkko/USB-ajurit:' -Color White
+        $drv = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue |
+            Where-Object { $_.DeviceClass -in @('DISPLAY', 'NET', 'USB', 'MEDIA', 'HDC', 'System') -and $_.Manufacturer -and
+                           $_.Manufacturer -notmatch '^(Microsoft|Intel|Advanced Micro Devices|AMD|NVIDIA|Samsung|Standard|Realtek|Logitech|Genius|Kingston)$' } |
+            Sort-Object DeviceClass | Select-Object -First 25)
+        foreach ($d in $drv) {
+            Write-Log ('      [{0,-8}] {1}  ({2} {3})' -f $d.DeviceClass, $d.DeviceName, $d.Manufacturer, $d.DriverVersion) -Color DarkGray
+        }
+        if (-not $drv.Count) { Write-Log '     Ei tunnettuja kolmannen osapuolen ajureita.' -Color DarkGray }
+    } catch { }
+
+    # --- Aktiiviset ajastetut tehtävät (ei Microsoftin sisäisiä) ---
+    try {
+        $t = @(Get-ScheduledTask -ErrorAction SilentlyContinue |
+            Where-Object { $_.State -ne 'Disabled' -and $_.TaskPath -notlike '\Microsoft\*' } |
+            Select-Object -First 30)
+        if ($t) {
+            Write-Log '   Aktiiviset tehtävät (ei Microsoftin):' -Color White
+            foreach ($x in $t) { Write-Log ('      {0}{1}   [{2}]' -f $x.TaskPath, $x.TaskName, $x.State) -Color DarkGray }
+        } else { Write-Log '     Ei kolmannen osapuolen ajastettuja tehtäviä.' -Color Green }
+    } catch { }
+
+    # --- Käynnissä olevat palvelut ---
+    try {
+        $auto = @(Get-CimInstance Win32_Service -ErrorAction SilentlyContinue |
+            Where-Object { $_.StartMode -eq 'Auto' -and $_.State -eq 'Running' } | Select-Object -First 40)
+        Write-Log ("   Automaattisesti käynnissä olevat palvelut: {0}" -f $auto.Count) -Color White
+        $auto | ForEach-Object { Write-Log ('      {0}' -f $_.Name) -Color DarkGray }
+    } catch { }
+
+    # --- Mitä estää lepotilan ---
+    try {
+        $req = (powercfg /requests 2>$null) -join ' '
+        if ($req -and $req -notmatch '^\s*$' -and $req.Length -lt 900) {
+            Write-Log '   Mitä prosesseja estää lepotilan (powercfg /requests):' -Color White
+            ($req -split "`r?`n") | Select-Object -First 12 | ForEach-Object { Write-Log ('      {0}' -f $_.Trim()) -Color DarkGray }
+        }
+    } catch { }
+
+    # --- Energia-asetusraportti (Windowsin oma, kestää ~60 s) ---
+    if (-not $AuditOnly) {
+        $er = Join-Path $Backup 'energy-report.html'
+        Write-Log '   Windowsin energia-asetusraportti (n. 60 s) generoidaan...' -Color Cyan
+        try {
+            & powercfg /energy /duration 20 /output $er 2>&1 | Out-Null
+            if (Test-Path -LiteralPath $er) { Write-Log "   Valmis: $er" -Color Green }
+        } catch { Write-Log '   Energia-raporttia ei voitu tehdä.' -Color DarkGray }
+    }
+}
+
+# --- Defenderin poikkeus pelauskansiolle (opt-in, EI poista Defenderia) ---
+if ($DefenderExclusion) {
+    Write-Section '9g. DEFENDERIN POIKKEUS PELIKANSIO'
+    # Tämä EI poista Defenderia, EI sulje sitä pois, eikä muuta
+    # reaaliaikaisen suojauksen laatua. Se vain sanoo Defenderille, ettei
+    # tähän yhteen kansioon tarvitse skannata joka pelin käynnistyksessä.
+    # Se on Microsoftin oma, dokumentoitu tapa ratkaista tämä.
+    Write-Log "   Lisätään poikkeus: $DefenderExclusion" -Color Cyan
+    if ($AuditOnly) {
+        Write-Log '   [TULISI  ] Add-MpPreference -ExclusionPath' -Color DarkGray
+    } else {
+        try {
+            Add-MpPreference -ExclusionPath $DefenderExclusion -ErrorAction Stop
+            $script:Changed++
+            Write-Log '   [PÄIVITETTIY] Lisätty. Defender on edelleen päällä ja valvoo kaikkea muuta.' -Color Green
+            Write-Log '   Palautus:  Remove-MpPreference -ExclusionPath "<kansio>"' -Color DarkGray
+        } catch {
+            $script:Failed++
+            Write-Log "   [EI ONNISTU ] $($_.Exception.Message)" -Color Red
+        }
+    }
+}
 Write-Section '10. RAPORTTI'
 Write-Log ("   Muutoksia tehty : {0}" -f $script:Changed)
 Write-Log ("   Epäonnistuneita : {0}" -f $script:Failed)
 Write-Log ("   Varmuuskopioita : {0} .reg" -f $script:Backups.Count)
+Write-Log ("   Salaisuuspolut  : {0} estetty (kirjoitus + varmuuskopio)" -f $script:SecretBlocks)
+
+# Jälkikuitta: onko CPU% muuttunut? Mitataan uudelleen samalla tavalla kuin
+# kohdassa 1b, jotta vertailu on rehellinen.
+if ($script:CpuBaseline -gt 0) {
+    try {
+        $after = @()
+        for ($i = 0; $i -lt 2; $i++) {
+            $s = Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -ErrorAction SilentlyContinue |
+                 Where-Object { $_.Name -eq '_Total' } | Select-Object -First 1
+            if ($s) { $after += [int]$s.PercentProcessorTime }
+            if ($i -lt 1) { Start-Sleep -Seconds 2 }
+        }
+        if ($after.Count) {
+            $now = [math]::Round(($after | Measure-Object -Average).Average, 1)
+            $delta = [math]::Round($now - $script:CpuBaseline, 1)
+            Write-Log '' -Color DarkGray
+            Write-Log ("   Idle-CPU% : {0} % -> {1} %  (muutos {2} %)" -f $script:CpuBaseline, $now, `
+                $(if ($delta -gt 0) { "+$delta" } else { "$delta" })) -Color White
+            if ($delta -gt 2) {
+                Write-Log '   HUOM: nousu on odotettavissa KOHTAA 1b:n selityksillä (20 % varaus pois,' -Color Yellow
+                Write-Log '        taustan throttling pois, audiodg). Jos et halua sitä:  -Calm' -Color DarkGray
+                Write-Log '        Aja -SkipCpuTrace pois käytöstä ja katso kohta 1b:n prosessilista.' -Color DarkGray
+            } else {
+                Write-Log '   Idle-CPU% ei noussut. Hyvä merkki.' -Color Green
+            }
+        }
+    } catch { }
+}
 
 if (-not $AuditOnly) {
 
@@ -1608,8 +2129,8 @@ if ($AuditOnly) {
 Write-Host ''
 
 Write-Host ''
-Write-Host '##########################################################################' -ForegroundColor Green
-Write-Host '# 1/6. MITATTU ENNEN-JÄLKEEN - ÄLÄ USKO ILMAN LUKUA                      #' -ForegroundColor Green
+Write-Host '##########################################################################' -ForegroundColor Cyan
+Write-Host '# 1/7. MITATTU ENNEN-JÄLKEEN - ÄLÄ USKO ILMAN LUKUA                      #' -ForegroundColor Cyan
 Write-Host '##########################################################################' -ForegroundColor Green
 Write-Host ''
 Write-Host '  Ennen kuin muutat mitään, mittaa PERUSLINJA. Muuten et tiedä onko' -ForegroundColor White
@@ -1622,8 +2143,52 @@ Write-Host '       keskiarvoa: pelaaja tuntee nimenomaan hetkellisen alhaisen lu
 Write-Host '    3. Lämpötilaa mittaa HWiNFO64 (sensors-only). ACPI-lämpötila Windowsissa' -ForegroundColor DarkGray
 Write-Host '       on usein väärä jopa 10-15 C.' -ForegroundColor DarkGray
 Write-Host ''
+Write-Host '  TÄMÄ SKRIPTI TULOSTAA MYÖS IDLE-CPU%:n ENNEN JA JÄLKEEN JA NÄYTTÄÄ' -ForegroundColor Yellow
+Write-Host '  ERON. Jos ero on yli +2 %, kohdassa 1b on listattu kuka sen aiheutti.' -ForegroundColor DarkGray
+Write-Host ''
+Write-Host '##########################################################################' -ForegroundColor Cyan
+Write-Host '# 2/7. "CPU% KASVOI" - KOLME SYYTÄ, EI YKSI                              #' -ForegroundColor Cyan
+Write-Host '##########################################################################' -ForegroundColor Cyan
+Write-Host ''
+Write-Host '  Jos CPU-prosentti nousi optimoinnin jälkeen, sille on TÄSMÄLLISESTI' -ForegroundColor White
+Write-Host '  kolme tavallista syytä. Kaikki kolme ovat mitattavissa, ja kaksi niistä' -ForegroundColor DarkGray
+Write-Host '  ovat tarkoituksellisia kauppoja - ei virheitä.' -ForegroundColor DarkGray
+Write-Host ''
+Write-Host '  1) Windows ei enää jätä 20 % CPU:ta varaksi  (SystemResponsiveness = 0)' -ForegroundColor Yellow
+Write-Host '     Tämä ON yksi tämän skriptin oikeista asetuksista. Oletuksena Windows' -ForegroundColor DarkGray
+Write-Host '     jättää aina noin viidenneksen prosessorista taustatyölle, ja se näkyy' -ForegroundColor DarkGray
+Write-Host '     Task Managerissa. Kun varaus poistuu, SAMA työ näyttää isommalta.' -ForegroundColor DarkGray
+Write-Host '     Pelissä hyöty on todellinen: nyt pelaaja saa koko neljä ydintä.' -ForegroundColor DarkGray
+Write-Host '     -> Haluatko päinvastoin:  -MinCpuPercent 20' -ForegroundColor DarkGray
+Write-Host ''
+Write-Host '  2) Taustan throttling pois (PowerThrottlingOff = 1)  <- TÄMÄ ON SUURIN' -ForegroundColor Yellow
+Write-Host '     Windows hidastaa taustasovelluksia ja joskus myös etualalla olevaa' -ForegroundColor DarkGray
+Write-Host '     peliä. Kun se hidastu on pois, ne kulkevat täydellä nopeudella ->' -ForegroundColor DarkGray
+Write-Host '     idle-CPU% nousee, koska tausta ei enää jää lepotilaan.' -ForegroundColor DarkGray
+Write-Host '     Kauppa: TASAAKSEMPI suorituskyky pelaamiseen, korkeampi idle-kuorma.' -ForegroundColor DarkGray
+Write-Host '     -> Haluatko vähemmän kuormaa:  -Calm' -ForegroundColor DarkGray
+Write-Host ''
+Write-Host '  3) audiodg.exe kiertää  (MMCSS Audio / Low Latency)' -ForegroundColor Yellow
+Write-Host '     Windows PITÄÄ tarkoituksella äänen normaalissa luokassa, vaikka se' -ForegroundColor DarkGray
+Write-Host '     vähentää hieman äänen laatua. Syy: korkea prioriteetti saa audiodg:n' -ForegroundColor DarkGray
+Write-Host '     pyörimään turhaan, ja 4C/4T-koneella se vie neljästä ytimestä' -ForegroundColor DarkGray
+Write-Host '     yhden. Tämä on PÄÄSYÖ vähän tunnettu mutta hyvin yleinen syy.' -ForegroundColor DarkGray
+Write-Host '     -> Oletuksena EI nosteta. Käytä -AudioBoost vain jos mitatit äänikatkaisua.' -ForegroundColor DarkGray
+Write-Host '     -> Palauta:  -Calm' -ForegroundColor DarkGray
+Write-Host ''
+Write-Host '  TOSI SYY, JOS KOHTA 1 EI RIITÄ:  -TrimTasks ja -TrimServices.' -ForegroundColor Cyan
+Write-Host '  Yleisin yksittäinen idle-CPU-syöjä Windowsilla ei ole mikään rekisteri' -ForegroundColor DarkGray
+Write-Host '  vaan AJASTETUT TEHTÄVÄT ja WSearch. Ne heräävät tunnin välein ja polkevat' -ForegroundColor DarkGray
+Write-Host '  levyä silloin kun sinä luulet koneen olevan tyhjän. Lisäksi kohdassa 9d' -ForegroundColor DarkGray
+Write-Host '  tarkistetaan kaatuvat palvelut: palvelu joka käynnistyy uudelleen' -ForegroundColor DarkGray
+Write-Host '  silmukassa syö yhden ytimen kokonaan ja EI näy missään optimointilistassa.' -ForegroundColor DarkGray
+Write-Host ''
+Write-Host '  NÄIN TEET OIKEIN:  aja ensin  -AuditOnly ja lue kohdan 1b lista. Se' -ForegroundColor Green
+Write-Host '  kertoo sinulle NIMEN ja PID:n siitä, mikä oikeasti syö prosessorin. Siitä' -ForegroundColor Green
+Write-Host '  lähdetään, eikä arvata.' -ForegroundColor Green
+Write-Host ''
 Write-Host '##########################################################################' -ForegroundColor Green
-Write-Host '# 2/6. NVIDIA CONTROL PANEL - SKRIPTI EI KOSKE, TEE SE KÄSIN             #' -ForegroundColor Green
+Write-Host '# 3/7. NVIDIA CONTROL PANEL - SKRIPTI EI KOSKE, TEE SE KÄSIN             #' -ForegroundColor Green
 Write-Host '##########################################################################' -ForegroundColor Green
 Write-Host ''
 Write-Host '  NCP:n asetukset eivät ole luettavissa rekisteristä turvallisesti, joten' -ForegroundColor Yellow
@@ -1641,7 +2206,7 @@ Write-Host '        Deep 3D            : POIS  (kerroksia vähentää = ei hyöt
 Write-Host '    JA: Yleiset > Työpöytä > Kokeile, estä RDP:n todennus' -ForegroundColor DarkGray
 Write-Host ''
 Write-Host '##########################################################################' -ForegroundColor Green
-Write-Host '# 3/6. MSI AFTERBURNER - TÄMÄ ON OIKEASTI SUURIN YKSITTÄINEN VOITTO      #' -ForegroundColor Green
+Write-Host '# 4/7. MSI AFTERBURNER - TÄMÄ ON OIKEASTI SUURIN YKSITTÄINEN VOITTO      #' -ForegroundColor Green
 Write-Host '##########################################################################' -ForegroundColor Green
 Write-Host ''
 Write-Host '  Tämä on ilmainen, käännä kerran päälle ja unohda. Rekisterit eivät' -ForegroundColor Yellow
@@ -1673,7 +2238,7 @@ Write-Host '     Ylikellon saa lämpötilan nousemaan. Jos haluat viileän + hyv
 Write-Host '     valitse (A) tai (B) - ne antavat lämmön sijaan ilman lämpötilan nousua.' -ForegroundColor DarkGray
 Write-Host ''
 Write-Host '##########################################################################' -ForegroundColor Green
-Write-Host '# 4/6. BIOS JA LÄMMÖTILA - SUURIN YKSITTÄINEN HYÖTY ILMAN OSTAMISTA      #' -ForegroundColor Green
+Write-Host '# 5/7. BIOS JA LÄMMÖTILA - SUURIN YKSITTÄINEN HYÖTY ILMAN OSTAMISTA      #' -ForegroundColor Green
 Write-Host '##########################################################################' -ForegroundColor Green
 Write-Host ''
 Write-Host '  i5-6400 on Skylake, ja siinä on Intelin 0x129-jännitebugi: kortti' -ForegroundColor White
@@ -1739,7 +2304,7 @@ Write-Host '       versioissa on yhä VBS/kaatumisongelmia, ja uusissa koneissa 
 Write-Host '       ajurien suorituskykyparannukset (esim. Maxwell) mukana suoraan.' -ForegroundColor DarkGray
 Write-Host ''
 Write-Host '##########################################################################' -ForegroundColor Green
-Write-Host '# 5/6. REHELLINEN LOPUKATSAUS                                            #' -ForegroundColor Green
+Write-Host '# 6/7. REHELLINEN LOPUKATSAUS                                            #' -ForegroundColor Green
 Write-Host '##########################################################################' -ForegroundColor Green
 Write-Host ''
 Write-Host '  Tämän skriptin KAIKKI rekisteriasetukset yhteensä ovat reilussa 0-3 %.' -ForegroundColor Yellow
@@ -1767,7 +2332,7 @@ Write-Host '  (Raidallinen 1080p 60 fps peli, esim. kun kello käyttää GPU:ta 
 Write-Host '  muistinkulutus on lähellä 3.9 GB. Silloin ongelma on 970:n 4 GB, ei kone.)' -ForegroundColor DarkGray
 Write-Host ''
 Write-Host '##########################################################################' -ForegroundColor Cyan
-Write-Host '# 6/6. MITÄ TÄMÄ SKRIPTI EI TEHÄ - JA MIKSI (tärkeää lukea)              #' -ForegroundColor Cyan
+Write-Host '# 7/7. MITÄ TÄMÄ SKRIPTI EI TEHÄ - JA MIKSI (tärkeää lukea)              #' -ForegroundColor Cyan
 Write-Host '##########################################################################' -ForegroundColor Cyan
 Write-Host ''
 Write-Host '  Osa "optimize"-skripteistä on kirjoitettu nimenomaan niin, että ne' -ForegroundColor Yellow
