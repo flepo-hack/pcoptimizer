@@ -53,8 +53,75 @@ param(
     # AUKIO: läpinäkyvyystehosteet pois (näyttää samalta, kuluu vähemmän)
     [switch]$AllowTransparency,
 
+    # AUKIO: AMD GPU:n MSI-tila päälle (parantaa keskeytyksen käsittelyä).
+    [switch]$AllowAmdMsi,
+
+    # AUKIO: AMD Vega ULPS pois (ehkäisee kellon jakamista idlessa).
+    [switch]$AllowAmdUlps,
+
+    # AUKIO: AMD FRTC (Frame Rate Target Control) päälle, 60 FPS raja.
+    [switch]$AllowAmdFrtc,
+
+    # AUKIO: AMD Chill pois (voi aiheuttaa mikro-stutteria).
+    [switch]$AllowAmdChillOff,
+
+    # AUKIO: MPO (Multi-Plane Overlay) pois. Korjaa välkkymistä/tearingia
+    # joillakin näytöillä. Oletus POIS päältä.
+    [switch]$AllowMpoFix,
+
+    # AUKIO: TCP NoDelay (Nagle pois) - pienempi verkkoviive.
+    [switch]$AllowTcpNoDelay,
+
+    # AUKIO: USB selektiivinen suspend pois (ehkäisee hiiren/ohjaimen nukkumista).
+    [switch]$AllowUsbSuspendOff,
+
+    # AUKIO: ASPM pois (PCIe linkin virransäästö pois).
+    [switch]$AllowAspmOff,
+
+    # AUKIO: Core parking pois (ydimet pysyvät aktiivisina).
+    [switch]$AllowCoreParkingOff,
+
+    # AUKIO: PERFEPP=0 (Speed Shift: max suorituskyky, ei energiatehokkuus).
+    [switch]$AllowPerfeppZero,
+
+    # AUKIO: Win32PrioritySeparation=38 (lyhyemmat kvantit, enemmän etualalle).
+    [switch]$AllowPrioritySeparation,
+
+    # AUKIO: MMCSS SystemResponsiveness=0 (ei 20% CPU-varausta).
+    [switch]$AllowSystemResponsivenessZero,
+
+    # AUKIO: MMCSS Games task LatencySensitive=True.
+    [switch]$AllowLatencySensitive,
+
+    # AUKIO: Fullscreen Optimizations pois (FSEBehaviorMode=2).
+    [switch]$AllowFsoOff,
+
+    # AUKIO: Mouse acceleration pois (parantaa osoitintarkkuutta).
+    [switch]$AllowMouseAccelOff,
+
+    # AUKIO: MenuShowDelay=0 (nopeampi valikkojen avauminen).
+    [switch]$AllowMenuShowDelayZero,
+
+    # AUKIO: Telemetria pois (AllowTelemetry=0).
+    [switch]$AllowTelemetryOff,
+
+    # AUKIO: Activity Feed/History pois.
+    [switch]$AllowActivityFeedOff,
+
+    # AUKIO: Search highlights/box suggestions pois.
+    [switch]$AllowSearchHighlightsOff,
+
+    # AUKIO: 8.3 short names pois (NtfsDisable8dot3NameCreation=1).
+    [switch]$Allow8dot3Off,
+
+    # AUKIO: NTFS memory usage 2 (suurempi metadata cache).
+    [switch]$AllowNtfsMemoryUsage2,
+
     # Kansio joka lisätään Defenderin poikkeukseksi. EI POISTA DEFENDERIA.
     [string]$DefenderExclusion = '',
+
+    # Pelin .exe tiedoston polku jolle prioriteetti noudetaan (IFEO PerfOptions).
+    [string[]]$BoostGameExe = @(),
 
     # Palauttaa kaiken alkutilaan käyttäen tallennettua varmuuskopiota
     [switch]$Reset
@@ -70,11 +137,18 @@ Set-StrictMode -Off
 # Siksi arvot otetaan kerran täällä ja luetaan sieltä.
 $script:Flags = @{}
 foreach ($n in @('DryRun','NoRestorePoint','AllowSecurity','AllowSearch','AllowTasks',
-                 'AllowPowerThrottleOff','AllowTransparency')) {
+                 'AllowPowerThrottleOff','AllowTransparency','AllowAmdMsi','AllowAmdUlps',
+                 'AllowAmdFrtc','AllowAmdChillOff','AllowMpoFix','AllowTcpNoDelay',
+                 'AllowUsbSuspendOff','AllowAspmOff','AllowCoreParkingOff',
+                 'AllowPerfeppZero','AllowPrioritySeparation','AllowSystemResponsivenessZero',
+                 'AllowLatencySensitive','AllowFsoOff','AllowMouseAccelOff',
+                 'AllowMenuShowDelayZero','AllowTelemetryOff','AllowActivityFeedOff',
+                 'AllowSearchHighlightsOff','Allow8dot3Off','AllowNtfsMemoryUsage2')) {
     $v = Get-Variable -Name $n -ErrorAction SilentlyContinue
     $script:Flags[$n] = [bool]($v -and $v.Value -is [switch] -and $v.Value.IsPresent)
 }
 $script:Flags['DefenderExclusion'] = (-not [string]::IsNullOrWhiteSpace($DefenderExclusion))
+$script:Flags['BoostGameExe'] = ($BoostGameExe.Count -gt 0)
 
 $script:AppName    = 'Turvallinen optimointi'
 $script:AppVersion = '1.0'
@@ -705,7 +779,7 @@ function Get-Steps {
         }))
 
     $s.Add((New-Step -Id 'cpu_pow' -Group 'Virta' -Title 'Keskitys ja nousu pelaamisen ajaksi' `
-        -Why 'Windows saa käyttää koko kellotaajuutta, ja boost kestää pidempään. Lepoaika jätetään matalaksi, joten kone ei lämpenä turhaan istumatta.' `
+        -Why 'Windows saa käyttää koko kellotaajuutta, ja boost kestää pidempään. Lepoaika jätetään matalaksi, joten kone ei lämpenä turhaan istumatta. Lisätään myös: PERFEPP=0 (Speed Shift max perf), CPMINCORES=100 (core parking pois), ASPM=0 (PCIe link power management pois), USB selective suspend pois.' `
         -Apply {
             function Set-Pc { param($Sub, $Alias, $Guid, $Value, $Why)
                 $target = if ($Guid) { $Guid } else { $Alias }
@@ -722,6 +796,19 @@ function Get-Steps {
             Set-Pc 'SUB_PROCESSOR' $null '54533251-82be-4824-96c1-47b60b740d00' 5   'lepoaika jätetty matalaksi'
             Set-Pc 'SUB_PROCESSOR' $null '893dee8e-2bef-41e0-89c6-b55d0929964c' 100 'käyttöaste ylärajaan'
             Set-Pc 'SUB_PROCESSOR' $null 'be337238-0d82-4146-a960-4f3749d470c7' 2   'boost aggressiiviseksi'
+            # Lisäoptimiot:
+            if ($script:Flags['AllowPerfeppZero']) {
+                Set-Pc 'SUB_PROCESSOR' $null '36687f9e-e3a5-4dbf-b1dc-15eb381c6863' 0 'PERFEPP=0 (Speed Shift: max suorituskyky)'
+            }
+            if ($script:Flags['AllowCoreParkingOff']) {
+                Set-Pc 'SUB_PROCESSOR' $null '0cc5b647-c1df-4637-891a-dec35c318583' 100 'Core parking pois (CPMINCORES=100)'
+            }
+            if ($script:Flags['AllowAspmOff']) {
+                Set-Pc 'SUB_PCIEXPRESS' $null 'ee12f906-d277-404b-b6da-e5fa1a576df5' 0 'ASPM pois (PCIe link power management pois)'
+            }
+            if ($script:Flags['AllowUsbSuspendOff']) {
+                Set-Pc 'SUB_USB' $null '48e6b7a6-50f5-4782-a5d4-53bb8f07e226' 0 'USB selective suspend pois'
+            }
         }))
 
     # --- VERKKO --------------------------------------------------------------
