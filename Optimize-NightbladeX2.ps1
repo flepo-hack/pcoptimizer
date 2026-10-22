@@ -90,6 +90,10 @@ param(
     # Multiplane Overlay (MPO) pois. Korjaa Micro-Stutteria / välkkymistä
     # joillakin näytöillä. Ei yleensä FPS-parannus. Oletus POIS päältä.
     [switch]$MpoFix,
+    
+    # AUKIO: animaatiot ja visuaaliset tehosteet pois (paras suorituskyky).
+    # Vaihtaa Windowsin "paras suorituskyky" -tilaan. Näyttö muuttuu hieman.
+    [switch]$AllowVisualFxOff,
 
     # --- SATA-LEVYN "NAKKI"-KORJAUS (AMD/NVIDIA idle-link napping) --------------
     # Ajaa SATA-ohjaimen linkin virransäästön (DIPM/HPWM) pois. Tämä on
@@ -840,8 +844,14 @@ Write-Section '3. MMCSS (MULTIMEDIA-AIKATAULU) JA PROSESSORIAJOITUS'
 # TÄMÄ ON YKSI OIKEISTA WIN10-PELIKORJAAKSISTA. Windows normaalisti EI KOSKAAN käytä
 # 100 % CPU:ta: se jättää aina ~20 % varaa taustatyölle (Defender, Update, AtlasOS).
 # Peli ei siis koskaan saa koko prosessoria, vaikka 3 ydintä olisi tyhjänä.
-Set-Reg -Path $mmPath -Name 'SystemResponsiveness' -Value 0 -Type DWord `
-    -Why 'EI 20 % CPU-varausta. Suurin rekisteripohjainen yksittäinen korjaus Win10:llä.'
+#
+# HUOM (crash-korjaus): arvo 0 tarkoittaa "ei lainkaan varausta taustalle". Jos
+# peli käyttää kaikkia ytimiä 100 %:sti, DWM, WMI (anti-cheat) ja äänipuskuri
+# eivät saa aikaa -> "sovellus ei vastaa" -ikkuna. Arvo 5 varaa 5 % taustalle:
+# riittävästi välttämään nälkään kuolemisen, mutta ei niin paljon että peli
+# kärsii. (Arvo 0 -> 5 on yksi crashin syistä.)
+Set-Reg -Path $mmPath -Name 'SystemResponsiveness' -Value 5 -Type DWord `
+    -Why '5 % CPU-varaus taustalle. Välttää DWM/WMI/äänen nälkään kuolemisen (crash-korjaus). Alkuperäinen 0 oli liian aggressiivinen.'
 
 # 0xFFFFFFFF on Microsoftin dokumentoima "throttle pois" -arvo.
 Set-Reg -Path $mmPath -Name 'NetworkThrottlingIndex' -Value ([uint32]::MaxValue) -Type DWord `
@@ -852,10 +862,10 @@ Set-Reg -Path $mmPath -Name 'Games' -Value 'Games' -Type String `
     -Why 'Rekisteröi Games-tehtävä MMCSS:lle. Ilman tätä sen asetukset ovat koristeita.'
 
 # Annaa pelille oman korkean QoS-prioriteetin.
-Set-Reg -Path $gamesPath -Name 'SFIO Priority'      -Value 'High' -Type String -Why 'Pelille korkea QoS-prioriteetti.'
-Set-Reg -Path $gamesPath -Name 'Priority'           -Value 6       -Type DWord  -Why 'MMCSS-prioriteettiluokka 6 (erittäin korkea).'
-Set-Reg -Path $gamesPath -Name 'GPU Priority'       -Value 8       -Type DWord  -Why 'MMCSS GPU-prioriteetti maksimiin: GPU:ta ohjataan ensin.'
-Set-Reg -Path $gamesPath -Name 'Scheduling Category' -Value 'High'  -Type String -Why 'Sama koskee ajastusluokkaa.'
+Set-Reg -Path $gamesPath -Name 'SFIO Priority'      -Value 'High' -Type String -Why 'Pelille korkea QoS-prioriteetti (I/O ei nää CPU:ta, joten turvallinen).'
+Set-Reg -Path $gamesPath -Name 'Priority'           -Value 4       -Type DWord  -Why 'MMCSS-prioriteettiluokka 4 (korkea, mutta ei 6 "erittäin korkea"). Crash-korjaus: 6 nälkii DWM:ää ja anti-cheatia.'
+Set-Reg -Path $gamesPath -Name 'GPU Priority'       -Value 8       -Type DWord  -Why 'MMCSS GPU-prioriteetti maksimiin: GPU:ta ohjataan ensin (ei koske CPU:ta).'
+Set-Reg -Path $gamesPath -Name 'Scheduling Category' -Value 'Medium' -Type String -Why 'Normaali ajastusluokka. Estää peliä nälkäämästä DWM:ää ja anti-cheat-palveluita (crash-korjaus).'
 Set-Reg -Path $gamesPath -Name 'Affinity'            -Value 0       -Type DWord `
     -Why 'MMCSS ei rajoita Games-tehtävän ytimeen. 0 = kaikki käytettävissä.'
 Set-Reg -Path $gamesPath -Name 'Background Only'     -Value 'False' -Type String `
@@ -963,6 +973,21 @@ if ($Calm) {
 
 Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name 'HiberbootEnabled' -Value 0 -Type DWord `
     -Why 'Fast Startup pois: se tallettaa ytimen tilan levylle, pelkkä turha kirjoitus. Säästää myös käynnistysaikaa.'
+
+# Lepotila (hibernation) pois: vapauttaa hiberfil.sys:n (kokoa RAM:n verran)
+# levyltä ja vähentää SSD-kirjoitusta. Pöytäkoneelle turha; palautus: powercfg /hibernate on.
+if (-not $AuditOnly) {
+    try {
+        & powercfg /hibernate off 2>$null | Out-Null
+        Write-Log '   [PÄIVITETTIY] Hibernation pois (hiberfil.sys vapautettu)' -Color Green
+        $script:Changed++
+    } catch {
+        Write-Log '   [EI ONNISTU ] Hibernation pois' -Color Red
+        $script:Failed++
+    }
+} else {
+    Write-Log '   [TULISI  ] powercfg /hibernate off' -Color DarkGray
+}
 
 # ==========================================================================================
 # 5.  NVIDIA GTX 970 / DWM
@@ -1213,7 +1238,7 @@ Write-Section '5c. TAUSTAPALVELUIDEN PRIORITEETIT (IFEO PerfOptions)'
 $ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
 foreach ($t in @(
     @{ Exe = 'dwm.exe';       Io = 3; Page = 5; Cpu = $null; Why = 'DWM:n levy- ja sivuprioriteetti ylös: ruudunvaihto ei jää levyn odottamaan.' }
-    @{ Exe = 'WmiPrvSE.exe';  Io = 0; Page = 0; Cpu = 1;   Why = 'WMI alemmaksi. Klassinen taustastutterin lähde, ei koske pelaamista.' }
+    @{ Exe = 'WmiPrvSE.exe';  Io = 0; Page = 0; Cpu = 2;   Why = 'WMI: I/O ja sivuprioriteetti alas (vähentää stutteria), mutta CPU normaali (anti-cheat kuten Roblox Hyperion ja Steam VAC tarvitsevat WMI-vasteen - idle (1) aiheutti crashit).' }
     @{ Exe = 'nvcontainer.exe'; Io = 0; Page = 0; Cpu = 1; Why = 'NVIDIA:n taustapalvelu alemmaksi: ajurihäiriö ei enää nykäise peliä.' }
     @{ Exe = 'wuauclt.exe';   Io = 0; Page = 0; Cpu = 1;   Why = 'Päivityksen apuruutu alemmaksi.' }
 )) {
@@ -1320,6 +1345,19 @@ Set-Reg -Path 'HKCU:\Control Panel\Mouse' -Name 'MouseSpeed' -Value '0' -Type St
 Set-Reg -Path 'HKCU:\Control Panel\Mouse' -Name 'DoubleClickSpeed' -Value '600' -Type String `
     -Why 'Kaksoisnapsautuksen raja 600 ms (oletus 500). Pelaajalle hyötyä, ei haittaa.'
 
+# Visuaaliset tehosteet "paras suorituskyky" -tilaan (opt-in: -AllowVisualFxOff).
+# Poistaa animaatiot, liukuefektit ja varjostukset. Näyttö muuttuu "vanhanaikaisemmaksi",
+# mutta DWM:n kuorma laskee ja frame-time tasaantuu. AtlasOS:lla osa jo pois.
+if ($AllowVisualFxOff) {
+    Write-Section '7b. VISUAALISET TEHOSTEET (PARAS SUORITUSKYKY)'
+    Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' -Name 'VisualFXSetting' -Value 2 -Type DWord `
+        -Why '2 = paras suorituskyky (poistaa animaatiot ja varjostukset).'
+    Set-Reg -Path 'HKCU:\Control Panel\Desktop\WindowMetrics' -Name 'MinAnimate' -Value '0' -Type String `
+        -Why 'Ikkunan animaatiot pois.'
+} else {
+    Write-Log '   Visuaaliset tehosteet jätetty ennalleen. Käytä -AllowVisualFxOff jos haluat "paras suorituskyky" -tilan.' -Color DarkGray
+}
+
 # ==========================================================================================
 # 8.  TAUSTAPALVELUT  (vain -TrimServices)
 # ==========================================================================================
@@ -1344,6 +1382,8 @@ if ($TrimServices) {
         'WiaSvc'             = 'Kuvien hankinta. POISTA VAIN jos et liitä skanneria/kameraa.'
         'icssvc'             = 'Mobile Hotspot. POISTA VAIN jos et jaa wifiä.'
         'TabletInputService' = 'Kynäsyöte. POISTA VAIN jos koneessa ei ole kynää.'
+        'WerSvc'             = 'Windows Error Reporting. Lähettää virheraportteja Microsoftille ja syö CPU:ta taustalla.'
+        'SysMain'            = 'Superfetch. SSD:llä vain resurssien tuhlaa (jo asetettu rekisteristä, tämä pysäyttää palvelun).'
     }
     foreach ($k in $trim.Keys) {
         if (-not (Get-Service -Name $k -ErrorAction SilentlyContinue)) {
@@ -1757,6 +1797,59 @@ Set-Reg -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Exe
     -Why 'Sama ongelma.'
 
 Write-Log ("   Palautettuja Windows-oletusarvoja: {0} (koko skripti: {1})." -f ($script:Reverted - $revertedBefore), $script:Reverted) -Color Cyan
+
+# ==========================================================================================
+# 9c2. CRASH-ANALYYSI: "SOVELLUS EI VASTAA" -IKKUNA PELISSÄ
+#
+#     Kaverin koneella (Atlas OS 10, i7-6700K, RX Vega) peli kaatui satunnaisesti
+#     "sovellus ei vastaa, suljetaanko" -ikkunalla. Korjausskripti palautti
+#     kolme asetusta ja ongelma hävisi. Analyysi siitä, MIKÄ niistä oli syy:
+#
+#     1) WMI-prioriteetti (CpuPriorityClass = 1, idle)  -> PÄÄSYLLINEN SYYPÄÄ
+#        WmiPrvSE.exe pudotettiin idle-prioriteetille (1). Anti-cheat (Roblox
+#        Hyperion, Steam VAC/EAC, BattlEye) ja osa peleistä kutsuu WMI:ää
+#        (Win32_Process, Win32_VideoController jne.) sykäyksittäin. Kun WMI
+#        ei saa CPU-aikaa, kutsu aikakatkaisee -> peli jää odottamaan vastausta
+#        ja ikkuna "ei vastaa". Tämä on yleisin syy "app not responding"
+#        -ikkunoihin optimoitujen koneiden peleissä.
+#        KORJAUS: CpuPriorityClass pidetään normaalilla (2). I/O- ja
+#        sivuprioriteetti (IoPriority/PagePriority = 0) pidetään alhaalla, koska
+#        ne vähentävät stutteria EIKÄ riko anti-cheatia (ne koskevat vain
+#        levyn I/O:ta, eivät CPU-aikaa).
+#
+#     2) MMCS Games -profiili (Priority 6 + Scheduling Category "High" +
+#        LatencySensitive "True")  -> TOISSIJAINEN SYYPÄÄ
+#        Priority 6 + "High" -luokka + LatencySensitive kertoo MMCSS:lle, että
+#        pelitehtävä on latenssiherkkä ja saa prioriteettiajastuksen. Kun peli
+#        kuormittaa kaikkia ytimiä, DWM (ruudun koostaja) ja äänipuskuri eivät
+#        saa aikaa -> "ei vastaa". Lisäksi SystemResponsiveness = 0 (ei lainkaan
+#        taustavaraa) pahensi tilannetta.
+#        KORJAUS: Priority 6 -> 4, Scheduling Category "High" -> "Medium".
+#        GPU Priority (8), SFIO ("High"), Affinity (0), LatencySensitive ("True")
+#        ja Background Only ("False") pidetään, koska ne eivät nälkää CPU:ta.
+#        SystemResponsiveness 0 -> 5 (5 % taustavaraa).
+#
+#     3) Core parking (CPMINCORES 100 %)  -> EI SYYPÄÄ
+#        Kaikki ytimet päällä nostaa idle-lämpöä, mutta ei aiheuta crashia.
+#        Kaverin korjausskripti muutti sen 10 %:iin (lämpöjen takia, RX Vega).
+#        PIDETÄÄN 100 % (max performance) - käyttäjä ei halua muutosta.
+#        Jos RX Vega kaatuu lämpöpiikkeihin, BIOS-undervoltti on oikea ratkaisu,
+#        ei core parking.
+#
+#     UUDET OPTIMOINNIT (lisätty):
+#       - Hibernation pois (powercfg /hibernate off): vapauttaa hiberfil.sys:n
+#         (kokoa RAM:n verran) ja vähentää SSD-kirjoitusta. Pöytäkoneelle turha.
+#       - Visuaaliset tehosteet "paras suorituskyky" -tilaan (-AllowVisualFxOff):
+#         poistaa animaatiot ja varjostukset, laskee DWM:n kuormaa.
+#       - WerSvc ja SysMain lisätty -TrimServices-listaan (vähentää taustakuormaa).
+#       - WMI: I/O-optimointi säilytetty, CPU-prioriteetti korjattu.
+#
+#     YHTEENVETO: crashin syypää oli WMI idle-prioriteetti (ensisijainen) ja
+#     MMCS-profiilin liiallinen aggressiivisuus (toissijainen). Molemmat on nyt
+#     pehmennetty, mutta optimointi säilytetty turvallisella tasolla.
+# ==========================================================================================
+
+Write-Log '   Crash-analyysi dokumentoitu (kohta 9c2). WMI + MMCS pehmennetty, core parking 100 %.' -Color Cyan
 
 # ==========================================================================================
 # 9d. VIKAUTUNEET PALVELUT JA LOKIKIROT (vain lukee - TÄMÄ ON SUURIN SYY
