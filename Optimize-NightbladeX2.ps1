@@ -959,6 +959,15 @@ Set-Reg -Path $memPath -Name 'LargeSystemCache' -Value 0 -Type DWord `
 Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'DisableDeleteNotify' -Value 0 -Type DWord `
     -Why 'TRIM päälle (0 = päällä, 1 = pois). Ilman tätä SSD hidastuu ajan myötä.'
 
+# MFT-varaus maksimiin (4): varaa enemmän tilaa Master File Tablelle, vähentää
+# fragmentoitumista ja parantaa tiedostojärjestelmän suorituskykyä (SSD:llä turvallinen).
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'NtfsMftZoneReservation' -Value 4 -Type DWord `
+    -Why 'MFT-varaus maksimiin: vähemmän fragmentoitumista ja nopeampi tiedostojärjestelmä.'
+
+# Pitkät polut (>260 merkkiä) päälle: estää "path too long" -virheet peleissä/mods.
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'LongPathsEnabled' -Value 1 -Type DWord `
+    -Why 'Pitkät polut päälle: estää path-too-long -virheet peleissä ja modeissa.'
+
 # Power throttling: Windows 10 rajoittaa TAUSTASOVELLUSTEN kellotaajuutta
 # (ja joskus etualan pelin). Tämä on aidosti tasaisemman suorituskyvyn puolesta,
 # mutta se ON myös yksi niistä asioista jotka nostavat idle-CPU:%.
@@ -988,6 +997,12 @@ if (-not $AuditOnly) {
 } else {
     Write-Log '   [TULISI  ] powercfg /hibernate off' -Color DarkGray
 }
+
+# IoRing päälle: Windows 10 20H1+ I/O-rengas, nopeampi asynkroninen I/O (SSD:llä turvallinen).
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\I/O System' -Name 'EnableIoRing' -Value 1 -Type DWord `
+    -Why 'IoRing päälle: nopeampi asynkroninen I/O (Windows 10 20H1+, SSD:llä turvallinen).'
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\I/O System' -Name 'IoRingMaxSubmitQueueSize' -Value 65536 -Type DWord `
+    -Why 'IoRing-jonon maksimikoko: enemmän samanaikaisia I/O-operaatioita.'
 
 # ==========================================================================================
 # 5.  NVIDIA GTX 970 / DWM
@@ -1058,6 +1073,10 @@ Set-Reg -Path 'HKCU:\Software\Microsoft\GameBar' -Name 'AutoGameModeEnabled' -Va
 # Palautetaan normaali laskenta-aikataulu (ei kiireellistä laskentaa).
 Set-Reg -Path $gfxPath -Name 'HwSchMode' -Value 1 -Type DWord `
     -Why 'Normaali ajastus. Ei vaikutusta Maxwellille, mutta palauttaa varmuuden.'
+
+# Independent Flip päälle: vähentää DWM:n viivettä ja parantaa frame-timea (safe).
+Set-Reg -Path 'HKLM:\SOFTWARE\Microsoft\Windows\DWM' -Name 'EnableIndependentFlip' -Value 1 -Type DWord `
+    -Why 'Independent Flip päälle: vähentää DWM-viivettä ja tasoittaa frame-timea.'
 
 # NVIDIA Control Panel -asetukset eivät mene luotettavasti rekisteriin -> opetetaan ohjeissa lopussa.
 
@@ -1384,6 +1403,7 @@ if ($TrimServices) {
         'TabletInputService' = 'Kynäsyöte. POISTA VAIN jos koneessa ei ole kynää.'
         'WerSvc'             = 'Windows Error Reporting. Lähettää virheraportteja Microsoftille ja syö CPU:ta taustalla.'
         'SysMain'            = 'Superfetch. SSD:llä vain resurssien tuhlaa (jo asetettu rekisteristä, tämä pysäyttää palvelun).'
+        'NvTelemetryContainer' = 'NVIDIA-telemetria. Ei tarvita, kuluttaa taustalla CPU:ta ja verkkoa.'
     }
     foreach ($k in $trim.Keys) {
         if (-not (Get-Service -Name $k -ErrorAction SilentlyContinue)) {
@@ -1842,6 +1862,11 @@ Write-Log ("   Palautettuja Windows-oletusarvoja: {0} (koko skripti: {1})." -f (
 #       - Visuaaliset tehosteet "paras suorituskyky" -tilaan (-AllowVisualFxOff):
 #         poistaa animaatiot ja varjostukset, laskee DWM:n kuormaa.
 #       - WerSvc ja SysMain lisätty -TrimServices-listaan (vähentää taustakuormaa).
+#       - NvTelemetryContainer lisätty -TrimServices-listaan (NVIDIA-telemetria pois).
+#       - NtfsMftZoneReservation = 4 (MFT-varaus maksimiin, vähemmän fragmentoitumista).
+#       - LongPathsEnabled = 1 (pitkät polut päälle, estää path-too-long -virheet).
+#       - EnableIndependentFlip = 1 (DWM-viive alas, frame-time tasaantuu).
+#       - IoRing päälle (EnableIoRing + 65536 jonon koko): nopeampi async I/O.
 #       - WMI: I/O-optimointi säilytetty, CPU-prioriteetti korjattu.
 #
 #     YHTEENVETO: crashin syypää oli WMI idle-prioriteetti (ensisijainen) ja
