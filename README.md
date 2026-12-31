@@ -64,14 +64,16 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
      kymmenien millisekuntien viivettä eikä mikronykimistä; parkkeeraamaton lepo-ydin
      kuluttaa silti vähän, koska C-tilat hoitavat viilennyksen. Jäähdytys aktiivinen,
      PCIe-ASPM pois, kiintolevy ei sammu,
-     USB-valikoiva keskeytys pois, näyttö 10 min, lepo 30 min, langaton maksimiteho.
+     USB-valikoiva keskeytys pois, USB 3 -linkin virransäästö (U1/U2) pois AC:lla
+     (akulla kohtalainen = 2), mukautuva kirkkaus pois AC:lla ja akulla, näyttö 10 min,
+     lepo 30 min, langaton maksimiteho.
      **"150 %" ei ole Windowsin asetus:** prosenttiasetukset ovat 0–100 %, ja kellon nousu
      perusnopeuden yli tulee boostista (100 % = 4.3 GHz, n. 116 % = 5.0 GHz).
    - Akulla (DC): prosessori 5–100 %, Efficient Aggressive boost, boost-politiikka 60 %,
      EPP 50 %, core parking -minimi 10 % (vähintään 10 % ytimistä hereillä, muut saavat
      parkkiintua), passiivinen jäähdytys, ASPM L1, levy 20 min,
-     USB-keskeytys sallittu, näyttö 5 min, lepo 15 min, langaton maksimiteho
-     (virransäästö pois myös akulla).
+     USB-keskeytys sallittu, USB 3 -linkin virransäästö kohtalainen (2), mukautuva kirkkaus
+     pois, näyttö 5 min, lepo 15 min, langaton maksimiteho (virransäästö pois myös akulla).
    - Asetukset luetaan ja tarkistetaan suoraan rekisteristä (`PowerSchemes`), joten myös
      piilotetut asetukset näkyvät. Virtatila (AC/DC) tunnistetaan `root\WMI`
      `BatteryStatus.PowerOnline` -arvosta; varalla on `Win32_Battery` (1 = purkaa,
@@ -90,7 +92,11 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
      ei taajuuskattoa, C-tilat käytössä, core parking pois (100 %; ytimiä ei parkkeerata),
      aktiivinen jäähdytys. Vain AC;
      akun arvoja ei muuteta. Kirjoitus tehdään vain, jos `PowerSchemes`-varmuuskopio onnistui;
-     arvot luetaan takaisin rekisteristä ja tulos raportoidaan (`[OK - VALMIS]` / `[HUOM]`).
+     arvot kirjoitetaan ensin Microsoftin dokumentoimalla `OVERLAY_SCHEME_MAX`-aliaksella
+     ja tarvittaessa suoralla overlay-GUIDilla (varakirjoitus); jokainen kirjoitus
+     varmistetaan rekisteristä ja tulos raportoidaan (`[OK - VALMIS]` / `[HUOM]`).
+     Muutoksen jälkeen aktiivinen suunnitelma aktivoidaan `powercfg /setactive` -kutsulla,
+     jotta arvot tulevat heti voimaan.
      `RESTORE.ps1` palauttaa koko `PowerSchemes`-avaimen ja lisäksi overlayn AC-arvot
      arvotasolla: ennen skriptiä olleet arvot palautetaan ja skriptin luomat uudet arvot
      poistetaan (kohta 5f).
@@ -191,9 +197,18 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
      (`EnableDynamicContentInWSB=0`), laitevalmistajien kumppanisovellusten automaattinen
      asentaminen verkosta pois (`PreventDeviceMetadataFromNetwork=1`: sekä politiikka-avain
      että paikallinen avain, koska Home voi ohittaa politiikan) ja läpinäkyvyystehosteet pois
-     (`EnableTransparency=0`). Lisäksi skripti lukee näytön virkistystaajuuden (WMI
-     `CurrentRefreshRate` vs `MaxRefreshRate`) ja varoittaa aktiivisen näytönohjaimen
-     kohdalla, jos näyttö näyttää olevan pienemmällä taajuudella kuin se tukee.
+     (`EnableTransparency=0`). Skripti lukee näytön virkistystaajuuden (WMI
+     `CurrentRefreshRate` vs `MaxRefreshRate`) ja **asettaa jokaisen aktiivisen näytön
+     suurimpaan tuettuun virkistystaajuuteen** (Victus 15: 144 Hz) samalla resoluutiolla ja
+     värisyvyydellä Win32 `ChangeDisplaySettingsEx` -kutsulla (kohta 3b). Tila testataan
+     ensin `CDS_TEST`-kutsulla, tallennetaan rekisteriin (`CDS_UPDATEREGISTRY`) ja
+     tarkistetaan takaisin lukemalla. Tämä on **kiinteä** tila. Windows 11:ssä ei ole
+     tuettua julkista APIa eikä registry-avainta dynaamisen virkistystaajuuden (DRR)
+     erilliseen kytkemiseen, joten kiinteä suurin taajuus on oikea tapa. Jos Asetukset >
+     Näyttö > Lisäasetukset näyttää **Dynaaminen virkistystaajuus** -kytkimen, pidä se pois
+     päältä; skripti muistuttaa tästä. Jos ajuri estää asetuksen, skripti kertoo siitä,
+     lisää käsintyölistalle merkinnän eikä riko näyttöä. `RESTORE.ps1` palauttaa aiemman
+     taajuuden (kohta 5g).
    **8 GB RAM:** `SvcHostSplitThresholdInKB = 16777216` (16 GB) ryhmittää svchost-palvelut
    harvempiin prosesseihin, kun RAM on enintään 9 GB: prosessimäärä ja muistinkulutus
    laskevat hieman. **Huono puoli:** palveluiden virhe-eristys heikkenee (yksi kaatunut
@@ -206,7 +221,7 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
    salliva (`GlobalUserDisabled=0`, `Search\BackgroundAppGlobalToggle=1`). Politiikkaa
    `LetAppsRunInBackground` **ei aseteta**: jo pelkkä asetettu politiikka piilottaisi
    sovelluskohtaiset Taustasovellusten käyttöoikeudet Asetuksista (myös Pro-versiossa), ja
-   vanha kaikki estävä arvo 2 poistetaan. Estolista (`Get-BackgroundAppDenyList`, 85 paketin
+   vanha kaikki estävä arvo 2 poistetaan. Estolista (`Get-BackgroundAppDenyList`, 87 paketin
    perhenimeä) sisältää:
    - bloat-/mainos-/turhasovellukset: Bing-uutiset, -sää, -rahoitus, -urheilu, -haku,
      -kääntäjä ja -matkat, Get Help, Get Started, 3D Viewer, Office Hub, Solitaire, Mixed
@@ -215,7 +230,8 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
      vanha Teams (consumer), vanha Xbox-sovellus, Copilot ja Copilot-lisäosat, AI Hub,
      M365 Companions, PC Manager, StartExperiences, Widgets-paketit, WebExperience,
      Whiteboard, Network Speed Test, OneConnect, Outlook for Windows, Your Phone, Cross
-     Device, Wallet, LinkedIn, Clipchamp ja vanha Sähköposti/Kalenteri; sekä HP:n
+     Device, Wallet, LinkedIn, Clipchamp, Cortana, Print 3D ja vanha Sähköposti/Kalenteri;
+     sekä HP:n
      mainossovellukset `Test-HpBloatApp`-säännöllä (esim. HP Support Assistant, myHP);
    - **Xbox/Game Pass -osat** (Xbox-sovellus, Gaming Services, Xbox Identity Provider,
      Game Bar / XboxGamingOverlay, XboxGameOverlay, Xbox TCUI, Xbox Speech-to-Text);
@@ -293,42 +309,77 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
    Diagnostics, Xbox/Game Pass -osat, Store, kuvat, laskin, muistio, työ-Teams (MSTeams)
    ja Quick Assist jäävät asennetuiksi** (nekin estetään vain taustalta, paitsi Store;
    ks. kohta 10i). Vanha kuluttaja-Teams (`MicrosoftTeams`) poistetaan edelleen.
-9. **Palvelut ja ajastetut tehtävät:** valikoitu lista (42 palvelua: DiagTrack,
-   dmwappushservice, MapsBroker, RetailDemo, Fax, PrintNotify, WMPNetworkSvc, RemoteRegistry, SysMain,
-   WSearch, PcaSvc, WerSvc, DPS, WdiServiceHost, WdiSystemHost, TrkWks, älykortti- (SCardSvr,
-   ScDeviceEnum, SCPolicySvc), puhelin- (PhoneSvc, TapiSrv), maksu- ja lompakkopalvelut,
-   wisvc, PushToInstall, RemoteAccess, stisvc, AJRouter, diagsvc, NvTelemetryContainer,
-   Diagnostics Hub (`diagnosticshub.standardcollector.service`), Offline Files (`CscService`),
-   Windows Event Collector (`Wecsvc`), Geolocation (`lfsvc`), InventorySvc
-   (laiteinventaario/yhteensopivuus), WSAIFabricSvc (paikallinen AI-säntä, voi viedä
-   useita gigatavuja RAM:ia), whesvc (terveys-/suorituskykydiagnostiikka), wuqisvc
-   (käyttö- ja laatutiedot), Tzautoupdate (automaattinen aikavyöhyke), SensrSvc (anturit)
-   ja WpcMonSvc (lapsiperheiden valvonta) sekä SmsRouter (vanha SMS/MMS-reititin, jota
-   työpöytäkone ei tarvitse); **36 taustatehtävää** (aiemmat 33 + 3 uutta: laiteasetusten
-   metatietojen haku `Device Setup\Metadata Refresh`, vianmäärityksen ajoitus
-   `Diagnosis\Scheduled` ja WDI-ratkaisuisäntä `WDI\ResolutionHost`; aiemmat 33:
-   laiteinventaario `Device Information\Device` ja `Device User`,
-   OneSettings `RefreshCache`, FeatureConfig-käyttötietotehtävät `UsageDataFlushing`,
-   `UsageDataReporting` ja `BootstrapUsageDataReporting`, SQM `PI\Sqm-Tasks`,
-   kestävyystelemetria `SustainabilityTelemetry`, SysMainin jäänteet `ResPriStaticDbSync` ja
-   `WsSwapAssessmentTask`; puuttuvat tehtävät eri Windows-versioissa ohitetaan
-   `[OHITETTU ]`-rivillä). Lisäksi NVIDIA:n `NvTm*`-telemetriatehtävät poistetaan, jos
-   vanha ajuri on ne asentanut; `NvProfileUpdater`- ja päivitystehtäviin ei kosketa.
-   **HP:n oma telemetria** (HP Touchpoint/Insights Analytics -palvelut ja HP Insights
-   -agentti) poistetaan, jos ne ovat asennettuna. OMEN Gaming Hubin tarvitsemiin
-   HSA-palveluihin (HP App Helper HSA, HP Omen HSA, HP System Info HSA) ei kosketa.
-   **Defender, palomuuri, Windows Update, BitLocker, Event Log, Xbox-palvelut, ääni, verkko,
-   Bluetooth ja TRIM-tehtävä jäävät ennalleen.** HUOM: `WSearch` pois päältä tarkoittaa,
-   ettei Explorerin tiedostohaku löydä tiedostoja; palauta `RESTORE.ps1`:llä tai käytä
-   `-KeepServices`. Sijainti ei toimi, kun `lfsvc` on pois (myös automaattinen aikavyöhyke
-   tarvitsee sijaintia, ja `Tzautoupdate` on siksi turha); Offline Files ja Event Collector
-   eivät ole tarpeen kotikoneessa. `WSAIFabricSvc` pois tarkoittaa, etteivät paikalliset
-   AI-toiminnot (Copilot, Recall, Click to Do, paikallinen kuvankäsittely) toimi; selaimen
-   Copilot toimii yhä. `InventorySvc`, `whesvc` ja `wuqisvc` ovat diagnostiikka-,
-   yhteensopivuus- ja käyttötietokeruupalveluita; `whesvc` hoitaa myös automaattista
-   energiansäästöä (Adaptive Energy Saver), joten se lakkaa. `SensrSvc` pois ottaa anturit
-   (mm. automaattinen kirkkaus) pois ja `WpcMonSvc` pois lapsiperheiden valvonnan. Kaikki
-   palautuvat `RESTORE.ps1`:llä.
+9. **Palvelut ja ajastetut tehtävät:** **79 tavallista palvelua** ja **7 per-user-palvelumallia**
+   sekä **43 taustatehtävää**.
+   - Tavalliset palvelut (42 aiempaa + 37 uutta): DiagTrack, dmwappushservice, MapsBroker,
+     RetailDemo, Fax, PrintNotify, WMPNetworkSvc, RemoteRegistry, SysMain, WSearch, PcaSvc,
+     WerSvc, DPS, WdiServiceHost, WdiSystemHost, TrkWks, älykortti- (SCardSvr, ScDeviceEnum,
+     SCPolicySvc), puhelin- (PhoneSvc, TapiSrv), maksu- ja lompakkopalvelut, wisvc,
+     PushToInstall, RemoteAccess, stisvc, AJRouter, diagsvc, NvTelemetryContainer,
+     Diagnostics Hub (`diagnosticshub.standardcollector.service`), Offline Files (`CscService`),
+     Windows Event Collector (`Wecsvc`), Geolocation (`lfsvc`), InventorySvc
+     (laiteinventaario/yhteensopivuus), WSAIFabricSvc (paikallinen AI-säntä, voi viedä
+     useita gigatavuja RAM:ia), whesvc (terveys-/suorituskykydiagnostiikka), wuqisvc
+     (käyttö- ja laatutiedot), Tzautoupdate (automaattinen aikavyöhyke), SensrSvc (anturit),
+     WpcMonSvc (lapsiperheiden valvonta) ja SmsRouter (vanha SMS/MMS-reititin).
+     **Uudet 37:** WinRM (etähallinta), TroubleshootingSvc (automaattinen vianmääritys),
+     DmEnrollmentSvc (MDM/Intune), NcdAutoSetup (UPnP-verkkolaitteet), WebClient (WebDAV),
+     KtmRm, MSDTC (tietokantatransaktiot), NetTcpPortSharing, SNMPTRAP, SensorService ja
+     SensorDataService (anturit), PNRPsvc, p2psvc, p2pimsvc, PNRPAutoReg (vertaisverkko),
+     RpcLocator, SSDPSRV, upnphost (UPnP-löytö/isännöinti), QWAVE (AV-QoS), WEPHOSTSVC,
+     WiaRpc, WFDSConMgrSvc (langaton näyttö/telakointi), Wcncsvc (WPS), lltdsvc (verkkokartta),
+     fdPHost ja FDResPub (verkkolöytö), MSiSCSI (iSCSI), AxInstSV, PeerDistSvc (BranchCache),
+     workfolderssvc, autotimesvc (matkapuhelinverkko), wlpasvc (SIM), WwanSvc (mobiilidata),
+     shpamsvc (kioski/yhteiskäyttö), spectrum ja perceptionsimulation (tilallinen laskenta) sekä
+     smphost (Storage Spaces).
+   - **7 per-user-palvelumallia** (eivät näy services.msc:ssä; Microsoftin dokumentoima tapa:
+     `HKLM\SYSTEM\CurrentControlSet\Services\<malli>\Start = 4`, voimaan seuraavasta
+     kirjautumisesta): `CDPUserSvc` (lähijako/puhelinjatkot), `OneSyncSvc`
+     (posti-/kalenterisynkronointi), `PimIndexMaintenanceSvc` (yhteystiedot), `UnistoreSvc` ja
+     `UserDataSvc` (yhteystietojen/kalenterin tallennus), `BcastDVRUserService` (pelitallennus)
+     sekä `MessagingService` (tekstiviestit). **Ilmoitukset** (`WpnUserService`), **Bluetooth**
+     (`BluetoothUserService`), **leikepöytä** (`cbdhsvc`), **kuvakaappaus** (`CaptureService`),
+     **tulostus** (`PrintWorkflowUserSvc`) ja laitevalinnat (`DevicesFlowUserSvc`) jäävät
+     ennalleen. Puuttuvat mallit ohitetaan `[OHITETTU ]`-rivillä.
+   - **43 taustatehtävää** (aiemmat 36 + 7 uutta: työpaikan/Azure AD -liitos
+     `Workplace Join\Automatic-Device-Join`, asetussynkronoinnin
+     `SettingSync\BackgroundUploadTask` ja `SettingSync\NetworkStateChangeTask` (ei
+     `NetworkStateManager`), puhemallien lataus `Speech\SpeechModelDownloadTask` sekä
+     Microsoft Family -valvonnan `Shell\FamilySafetyMonitor`, `FamilySafetyRefresh` ja
+     `FamilySafetyUpload`). Aiemmat 36: laiteinventaario `Device Information\Device` ja
+     `Device User`, `Device Setup\Metadata Refresh`, OneSettings `RefreshCache`,
+     FeatureConfig-käyttötietotehtävät `UsageDataFlushing`, `UsageDataReporting` ja
+     `BootstrapUsageDataReporting`, SQM `PI\Sqm-Tasks`, kestävyystelemetria
+     `SustainabilityTelemetry`, SysMainin jäänteet `ResPriStaticDbSync` ja
+     `WsSwapAssessmentTask`, vianmäärityksen ajoitus `Diagnosis\Scheduled` ja WDI-ratkaisuisäntä
+     `WDI\ResolutionHost`; puuttuvat tehtävät eri Windows-versioissa ohitetaan
+     `[OHITETTU ]`-rivillä. Lisäksi NVIDIA:n `NvTm*`-telemetriatehtävät poistetaan, jos
+     vanha ajuri on ne asentanut; `NvProfileUpdater`- ja päivitystehtäviin ei kosketa.
+   - **HP:n oma telemetria** (HP Touchpoint/Insights Analytics -palvelut ja HP Insights
+     -agentti) poistetaan, jos ne ovat asennettuna. OMEN Gaming Hubin tarvitsemiin
+     HSA-palveluihin (HP App Helper HSA, HP Omen HSA, HP System Info HSA) ei kosketa.
+   - **Defender, palomuuri, Windows Update, BitLocker, Event Log, Xbox-palvelut, ääni, verkko,
+     Bluetooth, ilmoitukset, tulostus ja TRIM-tehtävä jäävät ennalleen.** `DsmSvc`
+     (Device Setup Manager) jää tarkoituksella päälle: Microsoft varoittaa, että sen poisto
+     voi estää ajuri-/laiteohjelmien asentamisen; laite-metatietojen automaattiasennus on jo
+     estetty politiikalla. `CDPSvc` (Connected Devices Platform Service) jää myös päälle,
+     jotta Bluetooth-laitteiden liittäminen ja löytäminen toimivat varmasti. `WSearch` pois
+     päältä tarkoittaa, ettei Explorerin tiedostohaku löydä tiedostoja. Sijainti ei toimi, kun
+     `lfsvc` on pois. `WSAIFabricSvc` pois tarkoittaa, etteivät paikalliset AI-toiminnot
+     (Copilot, Recall, Click to Do, paikallinen kuvankäsittely) toimi; selaimen Copilot toimii
+     yhä. `InventorySvc`, `whesvc` ja `wuqisvc` ovat diagnostiikka-, yhteensopivuus- ja
+     käyttötietokeruupalveluita; `whesvc` hoitaa myös automaattista energiansäästöä (Adaptive
+     Energy Saver), joten se lakkaa. `SensrSvc`, `SensorService` ja `SensorDataService` pois
+     ottavat anturit (mm. automaattinen kirkkaus/kierto) pois ja `WpcMonSvc` pois
+     lapsiperheiden valvonnan.
+   - **Tietoiset rajoitukset:** verkkolöytö/UPnP (SSDPSRV, upnphost, fdPHost, FDResPub,
+     lltdsvc, WFDSConMgrSvc, NcdAutoSetup) pois -> UPnP/DLNA-laitteet (TV, konsoli),
+     langaton näyttö ja verkkokartan löytö eivät toimi; Wi-Fi, internet, tulostus (Spooler)
+     ja Xbox/Game Pass -palvelut toimivat. WinRM pois -> etähallinta/PowerShell Remoting ei
+     toimi. Per-user-palvelut pois -> lähijako, puhelinjatkot, posti-/kalenterisynkronointi ja
+     pelitallennus eivät toimi; ilmoitukset, Bluetooth, leikepöytä, kuvakaappaus ja tulostus
+     toimivat. Kaikki palautuvat `RESTORE.ps1`:llä (per-user-mallit `.reg`-varmuuskopiosta).
+
 10. **Asennukset:**
     - **MSI Afterburner** + **RTSS** (FPS-näyttö) wingetillä (`Guru3D.Afterburner`,
       `Guru3D.RTSS`). Asennus on hiljainen; jos winget ei ole käytettävissä, skripti kertoo
@@ -435,6 +486,15 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
   ominaisuus oli päällä, sekin sammuu; takaisin Asetuksista tai `RESTORE.ps1`:llä). HP:n
   telemetriapalvelut (Touchpoint/Insights Analytics) ovat pois; OMEN Gaming Hubin
   HSA-palveluihin ei kosketa.
+- **Ei disabloi DsmSvc-palvelua** (Device Setup Manager): Microsoft varoittaa, että sen
+  poisto voi estää laiteohjelmien/ajurien asentamisen. Laite-metatietojen ja
+  kumppanisovellusten automaattinen asennus on jo estetty politiikalla. **CDPSvc** jää
+  päälle Bluetooth-laitteiden liittämisen varmistamiseksi. Verkkolöytö/UPnP- ja
+  vertaisverkkopalvelut ovat pois (ks. palvelut), samoin WinRM (etähallinta ei toimi).
+- **Näyttö asetetaan kiinteään suurimpaan virkistystaajuuteen** (144 Hz) Win32-kutsulla.
+  Dynaamista virkistystaajuutta (DRR) ei kytketä erikseen, koska Windows 11:ssä ei ole
+  tuettua julkista APIa tai registry-avainta sille. Kiinteä 144 Hz on oikea tapa; jos
+  Dynaaminen virkistystaajuus -kytkin näkyy Asetuksissa, pidä se pois päältä.
 - Ei koske bcdedit-ajastimiin (HPET, dynamictick, useplatformclock), ei disabloi MPO:ta, ei
   muuta DNS:ää eikä nosta audiodg.exe:n MMCSS-prioriteettia.
 - **Hylätyt "optimizer"-twakit (tietoisesti):** Defenderin, Windows Updaten, BitLockerin,
@@ -466,7 +526,8 @@ Optimizations, OneDrive-politiikka ja koko `PowerSchemes`-avain), poistaa arvot 
 ollut ennen skriptiä, käynnistää aiemmin käynnissä olleet palvelut, ottaa ajastetut tehtävät
 takaisin päälle, vaihtaa vanhan virransuunnitelman takaisin ja poistaa luodun suunnitelman,
 palauttaa Windows 11 -tehotilan, muistin pakkauksen, hibernaation, Defenderin poikkeuksen,
-NPU:n oletustilan (`xrt-smi configure --pmode default`) sekä verkkokorttien advanced-asetukset,
+NPU:n oletustilan (`xrt-smi configure --pmode default`), näytön aiemman virkistystaajuuden
+(kohta 5g, Win32 `ChangeDisplaySettingsEx`) sekä verkkokorttien advanced-asetukset,
 virransäästön ja TCP-heuristiikan (viimeiset vaativat käynnistyksen uudelleen).
 
 - `.reg`-varmuuskopiot importoidaan **ylätason avaimet ensin ja tarkemmat aliavaimet
@@ -478,6 +539,9 @@ virransäästön ja TCP-heuristiikan (viimeiset vaativat käynnistyksen uudellee
   vanha arvo takaisin tai uusi arvo pois (kohta 2b).
 - Best performance -overlayn AC-arvot palautetaan erikseen (kohta 5f): uudet arvot
   poistetaan ja ennen skriptiä olleet arvot asetetaan takaisin.
+- Näytön virkistystaajuus palautetaan erikseen (kohta 5g): jokaiselle muutetulle näytölle
+  asetetaan skriptiä edeltänyt taajuus samalla resoluutiolla. Jos palautus ei onnistu,
+  taajuuden voi valita Asetukset > Näyttö > Lisäasetukset -valikosta.
 
 - **Aja `RESTORE.ps1` verkkovirralla (AC).** Windowsin tehotila on eri verkkovirralle ja
   akulle; palautus osuu siihen tilaan, joka on käytössä palautushetkellä.
@@ -536,8 +600,10 @@ virransäästön ja TCP-heuristiikan (viimeiset vaativat käynnistyksen uudellee
    OMEN Gaming Hub: GPU-tila **Discrete/MUX**, jos tarjolla. Pelin voi pakottaa RTX:lle
    komennolla `-BoostGameExe 'C:\Games\...\peli.exe'` (`GpuPreference=2`). Windowsin
    puolen RTX-optimoinnit (HAGS, ikkunallisten pelien optimoinnit, Game DVR pois, FSO pois,
-   PCIe-ASPM pois AC:lla) skripti tekee itse. Aseta näytön virkistystaajuudeksi suurin
-   (Asetukset > Näyttö > Lisäasetukset, esim. 144 Hz) ja pidä NVIDIA Appin Instant Replay /
+   PCIe-ASPM pois AC:lla) skripti tekee itse. Skripti asettaa myös suurimman tuetun
+   virkistystaajuuden kiinteäksi (Victus 15: 144 Hz, kohta 3b). Tarkista Asetukset > Näyttö >
+   Lisäasetukset vain, jos peli jää 60 Hz:iin; jos sivulla näkyy **Dynaaminen
+   virkistystaajuus (DRR)** -kytkin, pidä se pois päältä. Pidä NVIDIA Appin Instant Replay /
    ShadowPlay pois, jos et käytä sitä.
 2e. **Tuulettimet:** MSI Afterburner säätää kannettavassa vain NVIDIA:n GPU-tuuletinta. HP:n
    CPU-/järjestelmätuuletin kuuluu HP:n firmwarelle, jota Ohman käyttää (skripti lataa sen:
@@ -578,10 +644,14 @@ virransäästön ja TCP-heuristiikan (viimeiset vaativat käynnistyksen uudellee
    estä niiden tausta-ajo sovelluksen omista asetuksista. Käyttämättömät
    käynnistyskohteet: Tehtävänhallinta > Käynnistyssovellukset > Poista käytöstä (jätä
    HP:n pikanäppäimet, oma fan-control sekä ääni- ja verkkopalvelut).
-9. **Näytön virkistystaajuus:** tarkista Asetukset > Näyttö > Lisäasetukset >
-   Virkistystaajuus (esim. 144 Hz). Skripti tulostaa `NÄYTÖN TAATUUS` -rivin ja lisää
-   käsintyölistalle varoituksen, jos WMI:n mukaan näyttö on pienemmällä taajuudella kuin
-   se tukee.
+9. **Näytön virkistystaajuus:** skripti asettaa sen automaattisesti suurimpaan tuettuun
+   (144 Hz) kiinteäksi (kohta 3b) ja palauttaa aiemman taajuuden `RESTORE.ps1`:llä (5g).
+   Tarkista Asetukset > Näyttö > Lisäasetukset > Virkistystaajuus vain, jos peli tai työpöytä
+   jää 60 Hz:iin, ja varmista ettei Dynaaminen virkistystaajuus (DRR) ole päällä. Skripti
+   tulostaa `NÄYTÖN TAATUUS` -tarkistuksen ja kertoo `[HUOM]`-rivin, jos asetus ei onnistunut.
+   **HP Connection Optimizer (HP Sure Connect):** jos se näkyy Asennetut sovellukset
+   -listalla, poista se käsin; se voi hidastaa Wi-Fi-yhteyttä ja vaihdella verkkoja
+   automaattisesti.
 
 ## Tuulettimet ja BIOS: usein kysytyt
 
@@ -649,11 +719,25 @@ fullscreen optimizations, telemetria- ja bloat-poistot, palvelu- ja tehtävälis
   (`EnableDynamicContentInWSB=0`), laitemetatietojen verkkohaku pois
   (`PreventDeviceMetadataFromNetwork=1` politiikka- ja paikallisessa avaimessa),
   läpinäkyvyys pois (`EnableTransparency=0`);
-- virkistystaajuuden tarkistus ja varoitus;
+- virkistystaajuuden tarkistus ja automaattinen asetus suurimpaan tuettuun taajuuteen
+  (144 Hz) kiinteäksi Win32-kutsulla;
 - `SmsRouter`-palvelu ja kolme turhaa taustatehtävää;
 - AC-virran boost-asetukset: minimi 5 %, EPP 25 %, boost Aggressive + politiikka 100 %,
   core parking pois (100 %) -> boost aina käytettävissä, kone viilenee levossa eikä
   parkkeeraus aiheuta mikronykimistä.
+
+**Kierros 6 (uusin silmin):**
+- näyttö 144 Hz: kiinteä suurin tuettu virkistystaajuus Win32 `ChangeDisplaySettingsEx`
+  -kutsulla, `CDS_TEST`-varmistus ja palautus RESTORE:ssa (5g); DRR:ää ei kytketä erikseen,
+  koska tuettua julkista kytkintä ei ole;
+- palvelut 42 -> 79 ja 7 per-user-palvelumallia (CDP/OneSync/Contact/UserData/BcastDVR/
+  Messaging; ilmoitukset, Bluetooth, leikepöytä, kuvakaappaus ja tulostus säilyvät);
+- tehtävät 36 -> 43 (Workplace Join, SettingSync, Speech, Family Safety);
+- virransuunnitelma: mukautuva kirkkaus pois AC/DC, USB 3 -linkin virransäästö pois AC:lla
+  (akulla kohtalainen), overlay kirjoitetaan alias edellä + suora GUID -varakirjoitus ja
+  rekisterivarmistus, aktiivinen suunnitelma aktivoidaan muutoksen jälkeen;
+- taustasovellusesto 87 pakettiin (Cortana, Print 3D) ja HP Connection Optimizer
+  (HP Sure Connect) -muistutus.
 
 **Hylätyt (eivät tule skriptiin):**
 - **Platinum+/PLATINUM+ (`Platinu`):** `bcdedit`-ajastinkikat (HPET, dynamictick,
@@ -670,15 +754,22 @@ fullscreen optimizations, telemetria- ja bloat-poistot, palvelu- ja tehtävälis
 ## Tarkistukset
 
 Skripti on tarkistettu PowerShellin jäsentimellä (0 virhettä), PSScriptAnalyzerilla
-(0 virhettä; vain tyylihuomautuksia) ja **342 testitarkistuksella** skriptissä
+(0 virhettä; vain tyylihuomautuksia) ja **388 testitarkistuksella** skriptissä
 `Test-Optimize-Victus.ps1` (testattu PowerShell 7.7.1:llä; suunniteltu toimimaan myös
 Windows PowerShell 5.1:ssä; ei muuta konetta).
 Testit kattavat:
 - power-asetusten luku ja kirjoitus rekisterin kautta (myös piilotetut boost-asetukset),
   idempotenssi, tukemattomat asetukset, ristiriidat ja `-AuditOnly`;
 - Best performance -overlayn AC-arvot (`Set-PowerOverlayAcValue`: vaihto, jo voimassa,
-  suora GUID, alias `OVERLAY_SCHEME_MAX`, täysi epäonnistuminen) sekä vanhojen arvojen
-  tallennus RESTORE:a varten;
+  alias `OVERLAY_SCHEME_MAX` ensin, suora GUID -varakirjoitus, täysi epäonnistuminen) sekä
+  vanhojen arvojen tallennus RESTORE:a varten;
+- näytön virkistystaajuus (`Get-DisplayMaxRateTarget`: 60 -> 144, jo maksimissa, tyhjä lista,
+  ei koskaan nykyistä pienempi, järjestämätön lista; `Initialize-DisplayModeApi`-C#-kääntö;
+  `Set-DisplayMaxRefreshRate -WhatIfOnly`-tulosobjekti) ja RESTORE:n 5g-osio
+  (`VictusOptRestore.Display`, `Apply('\\.\DISPLAY1', 60)`, ei `Start-Service`-kutsua
+  käyttäjäpalvelumallille);
+- per-user-palvelumallit (`Set-UserServiceTemplate`: Start 3 -> 4, RESTORE-kirjaus
+  `WasRunning=false`, jo 4 ei kirjoita, puuttuva malli ohitetaan, `-AuditOnly` ei kirjoita);
 - DirectX/GpuPreference-yhdistely (`Merge-KeyValueString`, `Set-DxPreferencePair`;
   muiden parien säilytys, idempotenssi, täysi exe-polku);
 - AC/DC-tunnistus (`Test-OnAc`: PowerOnline, Win32_Battery-tilat 1-11, virhetilanteet);
@@ -698,7 +789,7 @@ Testit kattavat:
   `HPInsightsAnalytics` pois; HSA-/OMEN-palvelut, Windows-palvelut ja duplikaatit eivät)
   sekä silmukka `Set-ServiceStart`in läpi mokitulla `Get-Service`llä (Start=4,
   pysäytys, RESTORE-kirjaus, HSA/Spooler koskematta);
-- taustasovellukset (`Get-BackgroundAppDenyList`: 80+ uniikkia paketin perhenimeä,
+- taustasovellukset (`Get-BackgroundAppDenyList`: 87 uniikkia paketin perhenimeä,
   tunnetut bloat-sovellukset, Xbox/Game Pass -osat, Kuvat, Kamera, Muistio, Laskin,
   SecHealthUI, Quick Assist, MSTeams, Shell/Start/Haku, kehyspaketit, koodekit ja HP:n
   OMEN/Hotkey/System Event Utility/Diagnostics mukana; Store, App Installer, Snipping
@@ -730,9 +821,12 @@ Testit kattavat:
 - AC-boost ja core parking: boost-tila Aggressive + politiikka 100 % + EPP 25 % AC:lla,
   core parking 100 % AC:lla (pois) ja 10 % akulla (ei 100 % akulla, ei 10 % AC:lla;
   myös overlay 100 %), arvon tarkistus (`$chkMin`, `$chkEpp`, `$chkCp`) ja varoitukset
-  (min 5 %, EPP yli 35 %, core parking AC alle 100 %); 42 palvelua (myös `SmsRouter`) ja
-  36 tehtävää (myös `Device Setup\Metadata Refresh`, `Diagnosis\Scheduled`,
-  `WDI\ResolutionHost`), NVIDIA NvTm -tehtävien
+  (min 5 %, EPP yli 35 %, core parking AC alle 100 %); 79 palvelua (myös `SmsRouter`,
+  `WinRM`, `MSDTC`, `SSDPSRV`, `WwanSvc`, `spectrum`; `DsmSvc` ja suojatut palvelut eivät
+  listalla), 7 per-user-palvelumallia (ilmoitus-, Bluetooth-, leikepöytä-, sieppaus- ja
+  tulostusmallit eivät listalla) ja 43 tehtävää (myös `Device Setup\Metadata Refresh`,
+  `Diagnosis\Scheduled`, `WDI\ResolutionHost`, Workplace Join, SettingSync, Speech,
+  Family Safety), NVIDIA NvTm -tehtävien
   lisäysfunktio (`Add-NvidiaTelemetryTasks`: vain NvTmRep/NvTmMon/NvTmCR, ei
   NvProfileUpdater/SelfUpdate, ei duplikaatteja), HP-telemetriapalveluiden valinta
   (`Select-HpTelemetryServices`), esteettömyyspikakuvakkeiden arvot (506/122/58),
@@ -753,7 +847,14 @@ Testit kattavat:
 - uudet turvalliset tweakit: `ChatIcon=3`, `EnableDynamicContentInWSB=0`,
   `PreventDeviceMetadataFromNetwork=1` (politiikka + paikallinen avain),
   `EnableTransparency=0` ja virkistystaajuuden tarkistus (`CurrentRefreshRate` /
-  `MaxRefreshRate`, `NÄYTÖN TAATUUS`, varoitus vain aktiiviselle näytönohjaimelle);
+  `MaxRefreshRate`, `NÄYTÖN TAATUUS`, automaattinen asetus kohta 3b);
+- kierros 6: 144 Hz -näyttöosio (`EnumDisplaySettingsW`, `ChangeDisplaySettingsExW`,
+  `CDS_TEST`, `CDS_UPDATEREGISTRY`, `Set-DisplayMaxRefreshRate`, RESTORE 5g:n C#-kääntö,
+  lomitettujen tilojen ohitus `DM_INTERLACED`-bitillä 0x2, orientaation ja
+  skaalauksen säilytys, virhetilan käsintyömerkintä), mukautuva
+  kirkkaus pois AC/DC, USB 3 -linkin virransäästö AC 0 / DC 2, overlay alias ensin ja
+  `/setactive` muutoksen jälkeen, Cortana ja Print 3D estolistalla, HP Connection
+  Optimizer -muistutus, DsmSvc-päätös ja palveluiden/tehtävien uudet määrät;
 - `Test-HpBloatApp` suojaa OMEN Gaming Hubin, HP Hotkey -sovelluksen, System Event
   Utilityn ja HP PC Hardware Diagnosticsin debloatilta (poistolta); taustasovellusestossa
   ne estetään erikseen nimellä estolistassa;
@@ -768,8 +869,9 @@ koneesta ole `changes.log`-tiedostoa. Siksi ensimmäinen ajo kannattaa tehdä
 `-AuditOnly`-lipulla ja katsoa tuloste läpi. Verkkokorttien NetAdapter-asetukset (EEE,
 Interrupt Moderation, RSS) ja WMI-virransäästö ovat laitekohtaisia: jos jokin kohta ei tue
 asetusta, skripti kertoo siitä eikä kaada konetta. Testien mokit eivät korvaa oikeaa ajoa:
-esimerkiksi overlayn kirjoitus ja CPU-boostin mittaus on varmistettava oikealla koneella
-skriptin `TARKISTUS`- ja boost-testiriveiltä.
+esimerkiksi overlayn kirjoitus, per-user-palvelumallien vaikutus seuraavassa kirjautumisessa,
+näytön 144 Hz:n asetus (`ChangeDisplaySettingsEx`) ja CPU-boostin mittaus on varmistettava
+oikealla Victus-koneella skriptin `TARKISTUS`-, `[PÄIVITETTY]`- ja boost-testiriveiltä.
 
 ## Vanha Nightblade X2 -skripti (säilytetty)
 

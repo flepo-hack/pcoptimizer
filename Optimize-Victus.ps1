@@ -76,7 +76,8 @@
         Esteettömyyspikakuvakkeet (Sticky/Filter/Toggle Keys) pois, jotta Shift 5x, oikea Shift
         tai Num Lock eivät avaa ponnahdusikkunaa pelin päälle. Lisäksi: Chat-kuvake pois
         politiikalla, hakukorostukset pois, laite-metatietojen automaattinen sovellusasennus
-        pois ja näytön virkistystaajuuden tarkistus raportissa.
+        pois ja näytön virkistystaajuus asetetaan suurimpaan tuettuun (144 Hz) kiinteäksi
+        Win32-kutsulla ja tarkistetaan raportissa.
     8.  Esiasennetut turhaohjelmat pois (McAfee/Norton-kokeilut, HP-mainosohjelmat ja
         HP AI Experience Center, some/uutiset/pelit, AI Hub, M365 Companions, PC Manager,
         Copilot-lisäosat, puhelin/Cross Device -tausta, Widgets-paketit) ja OneDrive
@@ -85,11 +86,13 @@
         Widgets ja Win+W eivät toimi ilman Widgets-paketteja, Store voi palauttaa ne).
         OMEN Gaming Hub, HP:n pikanäppäimet, HP PC Hardware Diagnostics, Xbox Game Pass
         -osat, Store ja Windowsin perusohjelmat JÄÄVÄT.
-    9.  Turhat palvelut ja ajastetut tehtävät pois (myös laiteinventaario-, OneSettings-,
-        FeatureConfig-, SQM- ja NVIDIA NvTm -telemetriatehtävät, paikallinen AI-säntä
-        WSAIFabricSvc, InventorySvc, whesvc, wuqisvc, anturi- ja aikavyöhykepalvelut sekä
-        HP:n Touchpoint/Insights-telemetria). Defender, palomuuri,
-        Windows Update, BitLocker, Event Log ja SSD:n TRIM-tehtävä (ScheduledDefrag) JÄÄVÄT PÄÄLLE.
+    9.  Turhat palvelut ja ajastetut tehtävät pois: 79 tavallista palvelua (mm. telemetria,
+        laiteinventaario, paikallinen AI-säntä, anturit, verkkolöytö/UPnP, vertaisverkko,
+        WWAN/mobiilidata, yrityspalvelut, WebClient, MSDTC, WinRM) ja 7 per-user-palvelumallia
+        (CDP/OneSync/Contact/UserData/BcastDVR/Messaging) sekä 43 taustatehtävää (mm.
+        OneSettings, FeatureConfig, SQM, NVIDIA NvTm, Settings Sync, Family Safety, puhemallit).
+        Defender, palomuuri, Windows Update, BitLocker, Event Log ja SSD:n TRIM-tehtävä
+        (ScheduledDefrag) JÄÄVÄT PÄÄLLE.
     10. Asentaa MSI Afterburnerin (+ RTSS:n FPS-näyttöä varten) wingetillä ja AMD
         Software: Adrenalin Editionin AMD:n virallisella Auto-Detect-asennusohjelmalla,
         jos niitä ei vielä ole. Lataa lisäksi Ohman-tuuletinohjauksen (GitHub P4R1H/ohman,
@@ -162,6 +165,14 @@
       viivästyä. Pidä NVIDIA- ja AMD-ajurit ajan tasalla ennen isoja Windows-versiopäivityksiä.
     - Puhelinintegrointi (Phone Link / Cross Device) poistetaan taustaprosessina; puhelintoiminnot
       eivät toimi, kunnes Cross Device -paketti asennetaan takaisin Storesta.
+    - DsmSvc (Device Setup Manager) jää päälle: Microsoft varoittaa, että sen poisto voi
+      estää laiteohjelmien/ajurien asentamisen. Laite-metatietojen ja kumppanisovellusten
+      automaattinen asennus on jo estetty politiikalla.
+    - Näyttö: skripti asettaa suurimman tuetun virkistystaajuuden kiinteäksi (Victus 15:
+      144 Hz) Win32 ChangeDisplaySettingsEx -kutsulla samalla resoluutiolla. Dynaamista
+      virkistystaajuutta (DRR) ei kytketä erikseen, koska Windows 11:ssä ei ole tuettua
+      julkista APIa tai registry-avainta sille. Kiinteä 144 Hz on oikea tapa; jos
+      Asetuksissa näkyy Dynaaminen virkistystaajuus -kytkin, pidä se pois päältä.
     - EI koske bcdedit-ajastimiin (HPET/dynamictick/useplatformclock), ei disabloi MPO:ta,
       ei muuta DNS:ää eikä nosta audiodg.exe:n MMCSS-prioriteettia.
     - Ei käytä yleisiä "one-click"-kikkoja, jotka ovat placeboa tai rikkovat toimintoja:
@@ -522,6 +533,31 @@ function Set-ServiceStart {
     }
 }
 
+# Per-user-palveluiden malli (esim. CDPUserSvc, OneSyncSvc). Näitä EI näy services.msc:ssä;
+# Microsoftin dokumentoima tapa on asettaa mallin Start = 4 rekisteriin. Windows luo
+# palvelun kirjautumisessa, mutta jättää sen pysäytetyksi ja estetyksi. Palautus .reg:stä.
+function Set-UserServiceTemplate {
+    param([string]$Name, [int]$Start = 4, [string]$Why = '')
+    $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$Name"
+    $cur = Get-RegRaw -Path $key -Name 'Start'
+    if (-not ($cur -and $cur.Exists) -and -not (Test-Path -LiteralPath $key)) {
+        Write-Log "   [OHITETTU ] käyttäjäpalvelumalli $Name (ei asennettu tähän Windowsiin)" -Color DarkGray
+        return
+    }
+    $oldStart = if ($cur -and $cur.Exists) { [int]$cur.Value } else { $null }
+    if ($AuditOnly) {
+        if ($oldStart -eq $Start) { Write-Log "   [OK - VALMIS] käyttäjäpalvelu $Name (Start=$Start)   ($Why)" -Color DarkGray }
+        else { Write-Log "   [PÄIVITETTÄISIIN] käyttäjäpalvelu ${Name}: Start $oldStart -> $Start   ($Why)" -Color Green }
+        return
+    }
+    if ($oldStart -ne $Start) {
+        Set-Reg -Path $key -Name 'Start' -Value $Start -Type DWord -Why $Why
+        if (-not $script:ServicesDisabled.ContainsKey($Name)) {
+            $script:ServicesDisabled[$Name] = [pscustomobject]@{ OldStart = $oldStart; WasRunning = $false }
+        }
+    }
+}
+
 # --- Windows Graphics -asetukset (DirectXUserGlobalSettings, GpuPreference) ------------------
 # Windows 11 tallentaa "Optimizations for windowed games" -kytkimen ja pelien GPU-valinnat
 # avain-arvo -pareina (esim. "AutoHDREnable=0;SwapEffectUpgradeEnable=1;"). Tämä yhdistää
@@ -646,13 +682,17 @@ function Set-PowerOverlayAcValue {
     )
     $now = Get-PowerCfgValue -Scheme $Overlay -Sub $Sub -Setting $Setting
     if ($null -ne $now.AC -and $now.AC -eq $Value) { return 1 }
-    & powercfg /setacvalueindex $Overlay $Sub $Setting $Value 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) {
-        # Varakirjoitus dokumentoidulla aliaksella (sama overlay).
-        & powercfg /setacvalueindex 'OVERLAY_SCHEME_MAX' $Sub $Setting $Value 2>$null | Out-Null
-    }
+    # Microsoftin dokumentoima tapa: overlay-scheme-alias OVERLAY_SCHEME_MAX. Kokeillaan
+    # ensin aliasia, sitten suoraa GUIDia; tulos varmistetaan aina rekisteristä.
+    & powercfg /setacvalueindex 'OVERLAY_SCHEME_MAX' $Sub $Setting $Value 2>$null | Out-Null
     $after = Get-PowerCfgValue -Scheme $Overlay -Sub $Sub -Setting $Setting
     if ($null -ne $after.AC -and $after.AC -eq $Value) { return 2 }
+    # Varakirjoitus suoralla overlay-GUIDilla (sama overlay).
+    & powercfg /setacvalueindex $Overlay $Sub $Setting $Value 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+        $after = Get-PowerCfgValue -Scheme $Overlay -Sub $Sub -Setting $Setting
+        if ($null -ne $after.AC -and $after.AC -eq $Value) { return 2 }
+    }
     return 0
 }
 
@@ -734,6 +774,236 @@ namespace VictusOpt {
     } catch {
         return $false
     }
+}
+
+# --- NÄYTÖN VIRKISTYSTAATUUS (Win32 ChangeDisplaySettingsEx) --------------------------------
+# EnumDisplaySettings/ChangeDisplaySettingsEx eivät vaadi kolmannen osapuolen työkaluja eikä
+# rekisterin käsin kirjoittamista. Tyyppi ladataan kerran (Add-Type); Windows PowerShell 5.1
+# ja PowerShell 7 tukevat molemmat.
+function Initialize-DisplayModeApi {
+    if ('VictusOpt.DisplayMode' -as [type]) { return $true }
+    try {
+        Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+namespace VictusOpt {
+    public static class DisplayMode {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        public struct DEVMODE {
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+            public short dmSpecVersion;
+            public short dmDriverVersion;
+            public short dmSize;
+            public short dmDriverExtra;
+            public int dmFields;
+            public int dmPositionX;
+            public int dmPositionY;
+            public int dmDisplayOrientation;
+            public int dmDisplayFixedOutput;
+            public short dmColor;
+            public short dmDuplex;
+            public short dmYResolution;
+            public short dmTTOption;
+            public short dmCollate;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+            public short dmLogPixels;
+            public int dmBitsPerPel;
+            public int dmPelsWidth;
+            public int dmPelsHeight;
+            public int dmDisplayFlags;
+            public int dmDisplayFrequency;
+            public int dmICMMethod;
+            public int dmICMIntent;
+            public int dmMediaType;
+            public int dmDitherType;
+            public int dmReserved1;
+            public int dmReserved2;
+            public int dmPanningWidth;
+            public int dmPanningHeight;
+        }
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        public struct DISPLAY_DEVICE {
+            public int cb;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceString;
+            public int StateFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceID;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceKey;
+        }
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "EnumDisplaySettingsW")]
+        private static extern bool EnumDisplaySettingsW(string deviceName, int modeNum, ref DEVMODE devMode);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "ChangeDisplaySettingsExW")]
+        private static extern int ChangeDisplaySettingsExW(string deviceName, ref DEVMODE devMode, IntPtr hwnd, int flags, IntPtr lParam);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "ChangeDisplaySettingsExW")]
+        private static extern int CommitDisplaySettingsW(string deviceName, IntPtr devMode, IntPtr hwnd, int flags, IntPtr lParam);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "EnumDisplayDevicesW")]
+        private static extern bool EnumDisplayDevicesW(string device, uint devNum, ref DISPLAY_DEVICE dispDev, uint flags);
+
+        private const int ENUM_CURRENT_SETTINGS = -1;
+        private const int DM_BITSPERPEL = 0x00040000;
+        private const int DM_PELSWIDTH = 0x00080000;
+        private const int DM_PELSHEIGHT = 0x00100000;
+        private const int DM_DISPLAYFREQUENCY = 0x00400000;
+        private const int DM_DISPLAYORIENTATION = 0x00000080;
+        private const int DM_DISPLAYFIXEDOUTPUT = 0x20000000;
+        private const int CDS_UPDATEREGISTRY = 0x00000001;
+        private const int CDS_TEST = 0x00000002;
+        private const int DISPLAY_DEVICE_ACTIVE = 0x00000001;
+        private const int DISPLAY_DEVICE_MIRRORING_DRIVER = 0x00000008;
+
+        private static DEVMODE NewDevMode() {
+            DEVMODE dm = new DEVMODE();
+            dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+            dm.dmDeviceName = "";
+            dm.dmFormName = "";
+            return dm;
+        }
+        public static string[] GetActiveAdapters() {
+            List<string> names = new List<string>();
+            for (uint i = 0; i < 16; i++) {
+                DISPLAY_DEVICE dd = new DISPLAY_DEVICE();
+                dd.cb = Marshal.SizeOf(typeof(DISPLAY_DEVICE));
+                dd.DeviceName = "";
+                dd.DeviceString = "";
+                dd.DeviceID = "";
+                dd.DeviceKey = "";
+                if (!EnumDisplayDevicesW(null, i, ref dd, 0)) { break; }
+                if ((dd.StateFlags & DISPLAY_DEVICE_ACTIVE) == 0) { continue; }
+                if ((dd.StateFlags & DISPLAY_DEVICE_MIRRORING_DRIVER) != 0) { continue; }
+                if (!string.IsNullOrEmpty(dd.DeviceName) && !names.Contains(dd.DeviceName)) { names.Add(dd.DeviceName); }
+            }
+            if (names.Count == 0) { names.Add("\\\\.\\DISPLAY1"); }
+            return names.ToArray();
+        }
+        public static int GetCurrent(string device, out int width, out int height, out int hz) {
+            width = 0;
+            height = 0;
+            hz = 0;
+            DEVMODE dm = NewDevMode();
+            if (!EnumDisplaySettingsW(device, ENUM_CURRENT_SETTINGS, ref dm)) { return -1; }
+            width = dm.dmPelsWidth;
+            height = dm.dmPelsHeight;
+            hz = dm.dmDisplayFrequency;
+            return 0;
+        }
+        public static int GetMaxRate(string device, out int maxHz) {
+            maxHz = 0;
+            DEVMODE cur = NewDevMode();
+            if (!EnumDisplaySettingsW(device, ENUM_CURRENT_SETTINGS, ref cur)) { return -1; }
+            for (int i = 0; i < 4096; i++) {
+                DEVMODE m = NewDevMode();
+                if (!EnumDisplaySettingsW(device, i, ref m)) { break; }
+                if (m.dmPelsWidth != cur.dmPelsWidth || m.dmPelsHeight != cur.dmPelsHeight || m.dmBitsPerPel != cur.dmBitsPerPel) { continue; }
+                if ((m.dmDisplayFlags & 2) != 0) { continue; }
+                if (m.dmDisplayFrequency > maxHz) { maxHz = m.dmDisplayFrequency; }
+            }
+            return 0;
+        }
+        public static int SetRate(string device, int hz, out int currentHz) {
+            currentHz = 0;
+            DEVMODE cur = NewDevMode();
+            if (!EnumDisplaySettingsW(device, ENUM_CURRENT_SETTINGS, ref cur)) { return -1; }
+            if (hz > 0) {
+                DEVMODE set = cur;
+                set.dmDisplayFrequency = hz;
+                set.dmFields = DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY | DM_DISPLAYORIENTATION;
+                if (set.dmDisplayFixedOutput != 0) { set.dmFields |= DM_DISPLAYFIXEDOUTPUT; }
+                int test = ChangeDisplaySettingsExW(device, ref set, IntPtr.Zero, CDS_TEST, IntPtr.Zero);
+                if (test != 0) { return test; }
+                int rc = ChangeDisplaySettingsExW(device, ref set, IntPtr.Zero, CDS_UPDATEREGISTRY, IntPtr.Zero);
+                if (rc != 0) { return rc; }
+                CommitDisplaySettingsW(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
+            }
+            DEVMODE now = NewDevMode();
+            if (EnumDisplaySettingsW(device, ENUM_CURRENT_SETTINGS, ref now)) { currentHz = now.dmDisplayFrequency; }
+            return 0;
+        }
+    }
+}
+'@
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+# Valitsee näytön tavoitevirkistystaajuuden: suurin tuettu taajuus, mutta ei koskaan
+# nykyistä pienempi (jos ajuri ei luettele nykyistä tilaa, nykyinen säilyy).
+function Get-DisplayMaxRateTarget {
+    param([int]$CurrentHz = 0, [int[]]$Rates = @())
+    $best = 0
+    foreach ($r in @($Rates)) {
+        $n = 0
+        try { $n = [int]$r } catch { continue }
+        if ($n -gt $best) { $best = $n }
+    }
+    if ($best -lt $CurrentHz) { $best = $CurrentHz }
+    return $best
+}
+
+# Asettaa jokaisen aktiivisen näytön suurimpaan tuettuun virkistystaajuuteen SAMALLA
+# resoluutiolla ja värisyvyydellä. Tila testataan ensin (CDS_TEST), joten tuettamaton
+# tila ei riko näyttöä. Palauttaa objektin: Supported, Changed, Displays, Errors.
+function Set-DisplayMaxRefreshRate {
+    param([switch]$WhatIfOnly)
+    $res = [pscustomobject]@{ Supported = $false; Changed = 0; Displays = @(); Errors = @() }
+    if (-not (Initialize-DisplayModeApi)) {
+        return [pscustomobject]@{ Supported = $false; Changed = 0; Displays = @(); Errors = @('näyttö-API:n alustus epäonnistui') }
+    }
+    $devices = @()
+    try { $devices = @([VictusOpt.DisplayMode]::GetActiveAdapters()) } catch { $devices = @() }
+    if ($devices.Count -eq 0) { return $res }
+    $res.Supported = $true
+    $displays = New-Object System.Collections.Generic.List[object]
+    $errors = New-Object System.Collections.Generic.List[string]
+    $dry = [bool]($AuditOnly -or $WhatIfOnly)
+    foreach ($dev in $devices) {
+        $w = 0; $h = 0; $cur = 0; $max = 0
+        try {
+            $rc0 = [VictusOpt.DisplayMode]::GetCurrent($dev, [ref]$w, [ref]$h, [ref]$cur)
+            if ($rc0 -ne 0 -or $cur -le 0) { $errors.Add("$dev (nykyistä tilaa ei saatu luettua)") | Out-Null; continue }
+            [void][VictusOpt.DisplayMode]::GetMaxRate($dev, [ref]$max)
+            $target = Get-DisplayMaxRateTarget -CurrentHz $cur -Rates @($max)
+        } catch {
+            $errors.Add("$dev ($($_.Exception.Message))") | Out-Null
+            continue
+        }
+        $label = "$dev ${w}x${h}"
+        if ($dry) {
+            if ($target -gt $cur) {
+                $res.Changed++
+                Write-Log ("   [PÄIVITETTÄISIIN] Näyttö {0}: virkistystaajuus {1} -> {2} Hz (suurin tuettu tällä resoluutiolla)" -f $label, $cur, $target) -Color Green
+            } else {
+                Write-Log ("   [OK - VALMIS] Näyttö {0}: {1} Hz (suurin tuettu tällä resoluutiolla)" -f $label, $cur) -Color DarkGray
+            }
+            $displays.Add([pscustomobject]@{ Device = $dev; Width = $w; Height = $h; OldHz = $cur; MaxHz = $max; NewHz = $cur }) | Out-Null
+            continue
+        }
+        if ($target -le $cur) {
+            Write-Log ("   [OK - VALMIS] Näyttö {0}: {1} Hz (suurin tuettu tällä resoluutiolla)" -f $label, $cur) -Color DarkGray
+            $displays.Add([pscustomobject]@{ Device = $dev; Width = $w; Height = $h; OldHz = $cur; MaxHz = $max; NewHz = $cur }) | Out-Null
+            continue
+        }
+        $now = 0
+        $rc = -1
+        try { $rc = [VictusOpt.DisplayMode]::SetRate($dev, $target, [ref]$now) } catch { $rc = -1 }
+        if ($rc -eq 0 -and $now -eq $target) {
+            $script:DisplayModeChanges.Add([pscustomobject]@{ Device = $dev; Width = $w; Height = $h; OldHz = $cur; NewHz = $now; MaxHz = $max }) | Out-Null
+            $script:Changed++
+            $res.Changed++
+            Write-Log ("   [PÄIVITETTY] Näyttö {0}: virkistystaajuus {1} -> {2} Hz kiinteäksi. Jos Asetukset > Näyttö > Lisäasetukset näyttää Dynaaminen virkistystaajuus (DRR) -kytkimen, pidä se pois päältä." -f $label, $cur, $now) -Color Green
+            $script:ManualNotes.Add(("Tarkista, ettei Dynaaminen virkistystaajuus (DRR) ole päällä: Asetukset > Näyttö > Lisäasetukset. Näyttö asetettiin {0} Hz:iin ({1})." -f $now, $label)) | Out-Null
+        } else {
+            $errors.Add("$label ($rc, nyt $now Hz)") | Out-Null
+            Write-Log ("   [HUOM] Näytön {0} virkistystaajuuden asetus {1} -> {2} Hz ei onnistunut (koodi {3}, nyt {4} Hz). Valitse Asetukset > Näyttö > Lisäasetukset > Virkistystaajuus." -f $label, $cur, $target, $rc, $now) -Color Yellow
+            $script:ManualNotes.Add(("Tarkista näytön virkistystaajuus käsin: {0}, nyt {1} Hz, tavoite {2} Hz. Asetukset > Näyttö > Lisäasetukset." -f $label, $now, $target)) | Out-Null
+        }
+        $displays.Add([pscustomobject]@{ Device = $dev; Width = $w; Height = $h; OldHz = $cur; MaxHz = $max; NewHz = $now }) | Out-Null
+    }
+    $res.Displays = $displays.ToArray()
+    $res.Errors = $errors.ToArray()
+    return $res
 }
 
 # --- ASENNETTUJEN OHJELMIEN TUNNISTUS (vain luku) -----------------------------------------
@@ -940,6 +1210,84 @@ function Build-RestoreScript {
         $r.Add('Write-Host ''HUOM: Aja tämä palautus verkkovirralla (AC), jotta AC-tehotila palautuu oikein.'' -ForegroundColor Yellow')
     }
 
+    if ($script:DisplayModeChanges -and $script:DisplayModeChanges.Count -gt 0) {
+        $r.Add('')
+        $r.Add('# 5g) Näytön virkistystaajuus takaisin (Win32 ChangeDisplaySettingsEx)')
+        $r.Add('try {')
+        $r.Add('    $dispCode = @''')
+        $dispCs = @'
+using System;
+using System.Runtime.InteropServices;
+namespace VictusOptRestore {
+    public static class Display {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        public struct DEVMODE {
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+            public short dmSpecVersion;
+            public short dmDriverVersion;
+            public short dmSize;
+            public short dmDriverExtra;
+            public int dmFields;
+            public int dmPositionX;
+            public int dmPositionY;
+            public int dmDisplayOrientation;
+            public int dmDisplayFixedOutput;
+            public short dmColor;
+            public short dmDuplex;
+            public short dmYResolution;
+            public short dmTTOption;
+            public short dmCollate;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+            public short dmLogPixels;
+            public int dmBitsPerPel;
+            public int dmPelsWidth;
+            public int dmPelsHeight;
+            public int dmDisplayFlags;
+            public int dmDisplayFrequency;
+            public int dmICMMethod;
+            public int dmICMIntent;
+            public int dmMediaType;
+            public int dmDitherType;
+            public int dmReserved1;
+            public int dmReserved2;
+            public int dmPanningWidth;
+            public int dmPanningHeight;
+        }
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "EnumDisplaySettingsW")]
+        private static extern bool EnumDisplaySettingsW(string deviceName, int modeNum, ref DEVMODE devMode);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "ChangeDisplaySettingsExW")]
+        private static extern int ChangeDisplaySettingsExW(string deviceName, ref DEVMODE devMode, IntPtr hwnd, int flags, IntPtr lParam);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "ChangeDisplaySettingsExW")]
+        private static extern int CommitW(string deviceName, IntPtr devMode, IntPtr hwnd, int flags, IntPtr lParam);
+        public static int Apply(string device, int hz) {
+            if (hz <= 0 || string.IsNullOrEmpty(device)) { return -1; }
+            DEVMODE dm = new DEVMODE();
+            dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+            dm.dmDeviceName = "";
+            dm.dmFormName = "";
+            if (!EnumDisplaySettingsW(device, -1, ref dm)) { return -2; }
+            dm.dmDisplayFrequency = hz;
+            dm.dmFields = 0x00040000 | 0x00080000 | 0x00100000 | 0x00400000 | 0x00000080;
+            if (dm.dmDisplayFixedOutput != 0) { dm.dmFields |= 0x20000000; }
+            if (ChangeDisplaySettingsExW(device, ref dm, IntPtr.Zero, 2, IntPtr.Zero) != 0) { return -3; }
+            int rc = ChangeDisplaySettingsExW(device, ref dm, IntPtr.Zero, 1, IntPtr.Zero);
+            CommitW(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
+            return rc;
+        }
+    }
+}
+'@
+        foreach ($ln in ($dispCs -split "`r?`n")) { $r.Add($ln) }
+        $r.Add('''@')
+        $r.Add('    if (-not (''VictusOptRestore.Display'' -as [type])) { Add-Type -TypeDefinition $dispCode -ErrorAction SilentlyContinue }')
+        foreach ($dmc in $script:DisplayModeChanges) {
+            $dEsc = ([string]$dmc.Device -replace "'", "''")
+            $r.Add('    [VictusOptRestore.Display]::Apply(''' + $dEsc + ''', ' + [int]$dmc.OldHz + ') | Out-Null')
+        }
+        $r.Add('} catch { }')
+        $r.Add('Write-Host ''HUOM: Näytön virkistystaajuus palautetaan seuraavalla kerralla; jos näyttö ei palaudu, valitse se Asetukset > Näyttö > Lisäasetukset.'' -ForegroundColor Yellow')
+    }
+
     $r.Add('')
     $r.Add('Write-Host ''Palautus valmis. Käynnistä kone uudelleen.'' -ForegroundColor Green')
     if ($script:PagefileChanged) {
@@ -1080,6 +1428,7 @@ $script:PowerDefReg     = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerSet
 $script:NetAdapterChanges = New-Object System.Collections.Generic.List[object]
 $script:NetPowerChanges   = New-Object System.Collections.Generic.List[object]
 $script:TcpHeuristicsChanged = $false
+$script:DisplayModeChanges = New-Object System.Collections.Generic.List[object]
 $script:DefenderExclusionAdded = ''
 $script:PlanName        = 'HP Victus Ultimate'
 $script:PlanGuid        = $null
@@ -1229,8 +1578,7 @@ try {
             if ($curHz -gt 0 -and $maxHz -gt 0) {
                 Write-Log ("   NÄYTÖN TAATUUS    : {0} Hz (WMI-arvio enintään {1} Hz)" -f $curHz, $maxHz) -Color DarkGray
                 if (([int]$g.CurrentHorizontalResolution -gt 0) -and $curHz -lt $maxHz) {
-                    Write-Log ("   ==> TARKISTA: näyttö saattaa olla {0} Hz:n tilassa, vaikka se tukee {1} Hz:ä. Asetukset > Näyttö > Lisäasetukset > Virkistystaajuus." -f $curHz, $maxHz) -Color Yellow
-                    $script:ManualNotes.Add(("Tarkista näytön virkistystaajuus: nyt {0} Hz, WMI-arvio enintään {1} Hz. Asetukset > Näyttö > Lisäasetukset." -f $curHz, $maxHz)) | Out-Null
+                    Write-Log ("   ==> HUOM: näyttö on {0} Hz:n tilassa, vaikka se tukee jopa {1} Hz:ä. Asetetaan suurin tuettu virkistystaajuus automaattisesti (kohta 3b)." -f $curHz, $maxHz) -Color Yellow
                 }
             }
         } catch { }
@@ -1509,6 +1857,29 @@ foreach ($cn in @('DisableCstates', 'DisableCc6', 'DisableDfCstates')) {
 # 3f. Win32PrioritySeparation asetetaan oikeaan arvoon kohdassa 5 (38 = Programs).
 
 # ==========================================================================================
+# 3b. NÄYTTÖ: SUURIN TUETTU VIRKISTYSTAATUUS (144 Hz) KIINTEÄNÄ
+# ==========================================================================================
+Write-Section '3b. NÄYTTÖ: SUURIN TUETTU VIRKISTYSTAATUUS (144 Hz)'
+
+# Victus 15:n paneeli on 144 Hz. Windows voi jäädä 60 Hz:n tilaan (uusi näyttö, ajuri,
+# akkutila tai dynaaminen virkistystaajuus). Skripti lukee jokaisen aktiivisen näytön
+# nykyisen tilan ja asettaa suurimman tuetun taajuuden SAMALLA resoluutiolla ja
+# värisyvyydellä Win32 ChangeDisplaySettingsEx -kutsulla (CDS_UPDATEREGISTRY), joten
+# asetus säilyy myös uudelleenkäynnistyksen jälkeen. Tämä on kiinteä tila. Windows 11:ssä
+# ei ole tuettua julkista APIa/registryä dynaamisen virkistystaajuuden (DRR) erilliseen
+# säätöön, joten kiinteä suurin taajuus on oikea tapa; jos Asetuksissa näkyy DRR-kytkin,
+# se pidettävä pois päältä (skripti muistuttaa tästä). Tila testataan ensin CDS_TEST-kutsulla; jos ajuri estää asetuksen, skripti
+# kertoo siitä eikä riko näyttöä. Palautus: RESTORE.ps1 (kohta 5g).
+$dispRes = Set-DisplayMaxRefreshRate
+if ($dispRes.Errors.Count -gt 0) {
+    Write-Log ("   [HUOM] Näytön virkistystaajuuden asetuksessa oli {0} ongelmaa: {1}" -f $dispRes.Errors.Count, ($dispRes.Errors -join '; ')) -Color Yellow
+    $script:ManualNotes.Add(("Tarkista näytön virkistystaajuus käsin (144 Hz): {0}. Asetukset > Näyttö > Lisäasetukset > Virkistystaajuus." -f ($dispRes.Errors -join '; '))) | Out-Null
+} elseif ($dispRes.Displays.Count -eq 0) {
+    Write-Log '   [HUOM] Aktiivista näyttöä ei löytynyt. Tarkista virkistystaajuus käsin: Asetukset > Näyttö > Lisäasetukset > Virkistystaajuus.' -Color Yellow
+    $script:ManualNotes.Add('Tarkista näytön virkistystaajuus käsin: Asetukset > Näyttö > Lisäasetukset > Virkistystaajuus (144 Hz).') | Out-Null
+}
+
+# ==========================================================================================
 # 4.  VIRRANSUUNNITELMA: "HP VICTUS ULTIMATE"
 # ==========================================================================================
 Write-Section '4. VIRRANSUUNNITELMA: HP VICTUS ULTIMATE'
@@ -1694,6 +2065,10 @@ if ($AuditOnly -or $scheme) {
         -Label 'Lepotila (s)' -Why 'AC: 30 min, akku: 15 min. (Modern Standby voi ohittaa tämän.)'
     Set-PowerCfgValue -Scheme $scheme -Sub $subWireless -Setting '12bbebe6-58d6-4636-95bb-3217ef867c1a' -AC 0 -DC 0 `
         -Label 'Wi-Fi:n virransäästö' -Why 'AC ja akku: max suorituskyky (0 = ei Wi-Fi:n virransäästöä -> pienempi viive ja suurempi nopeus).'
+    Set-PowerCfgValue -Scheme $scheme -Sub $subVideo -Setting 'fbd9aa66-9553-4097-ba44-ed6e9d65eab8' -AC 0 -DC 0 `
+        -Label 'Mukautuva kirkkaus' -Why 'Pois: näyttö ei himmene ympäristön valon mukaan (tasainen kirkkaus; anturipalvelut ovat myös pois).'
+    Set-PowerCfgValue -Scheme $scheme -Sub $subUsb -Setting 'd4e98f31-5ffe-4ce1-be31-1b38b384c009' -AC 0 -DC 2 `
+        -Label 'USB 3 -linkin virransäästö' -Why 'AC: pois (U1/U2-tilat pois -> pienempi viive hiirelle, näppäimistölle ja USB-headsetille), akku: kohtalainen säästö.'
 
     if (-not $AuditOnly -and $scheme) {
         & powercfg /setactive $scheme 2>$null | Out-Null
@@ -1782,7 +2157,11 @@ if ($script:IsWin11) {
                 }
             } else { $ovFail += $ovItem.L }
         }
-        if ($ovChanged -gt 0) { $script:Changed += $ovChanged }
+        if ($ovChanged -gt 0) {
+            $script:Changed += $ovChanged
+            # Varmistetaan, että uudet overlay-arvot tulevat voimaan heti.
+            if ($scheme) { & powercfg /setactive $scheme 2>$null | Out-Null }
+        }
         if ($ovOk -eq $ovSettings.Count) {
             Write-Log ("   [OK - VALMIS] Best performance -tehotilan (overlay) AC-arvot: {0}/{1} voimassa (min 5 %, boost Aggressive, boost-politiikka 100 %, EPP 25 %, core parking 100 %)." -f $ovOk, $ovSettings.Count) -Color Green
         } else {
@@ -2756,6 +3135,8 @@ function Get-BackgroundAppDenyList {
         'Microsoft.LinkedIn_8wekyb3d8bbwe'
         'Clipchamp.Clipchamp_yxz26nhyzhsrt'
         'Microsoft.WindowsCommunicationsApps_8wekyb3d8bbwe'
+        'Microsoft.549981C3F5F10_8wekyb3d8bbwe'
+        'Microsoft.Print3D_8wekyb3d8bbwe'
         # Xbox / Game Pass -osat (vain tausta-ajo; pelit ja sovellus toimivat etualalla)
         'Microsoft.GamingApp_8wekyb3d8bbwe'
         'Microsoft.GamingServices_8wekyb3d8bbwe'
@@ -3087,6 +3468,11 @@ if ($hpSA.Count -gt 0 -and -not $SkipDebloat) {
     Write-Log '   [HUOM] HP Support Assistant (Win32) löytyi. Jos se on turha, poista se Asetuksista. BIOS-päivitykset saat hp.com-sivustolta.' -Color DarkGray
     $script:ManualNotes.Add('Poista HP Support Assistant käsin (Asetukset > Sovellukset), jos et käytä sitä. BIOS-päivitykset saat hp.com-sivustolta.') | Out-Null
 }
+$hpConn = @($script:UninstallEntries | Where-Object { $_.DisplayName -match '(?i)HP Connection Optimizer|HP Sure Connect' })
+if ($hpConn.Count -gt 0 -and -not $SkipDebloat) {
+    Write-Log '   [HUOM] HP Connection Optimizer (HP Sure Connect) löytyi. Se voi hidastaa Wi-Fi-yhteyttä ja vaihdella verkkoja automaattisesti. Suositus: poista se Asetuksista (Asennetut sovellukset).' -Color Yellow
+    $script:ManualNotes.Add('Poista HP Connection Optimizer (HP Sure Connect) käsin: Asetukset > Sovellukset > Asennetut sovellukset. Se voi hidastaa Wi-Fi-yhteyttä.') | Out-Null
+}
 
 # 11c. OneDrive pois oletuksena (-KeepOneDrive säilyttää). Henkilökohtaisia tiedostoja
 # (esim. %USERPROFILE%\OneDrive) EI poisteta koskaan.
@@ -3241,6 +3627,45 @@ if ($KeepServices) {
         'Tzautoupdate'     = 'Aikavyöhykkeen automaattinen päivitys (sijainti/lfsvc on jo pois).'
         'SensrSvc'         = 'Anturien seuranta (mm. automaattinen kirkkaus). Ei tarvita pelaamiseen.'
         'WpcMonSvc'        = 'Lapsiperheiden valvonta (Microsoft Family). Ei tarvita aikuisen tilillä; Microsoft Family -sovellus poistetaan.'
+        # Uusi kierros: loputkin kotikoneelle turhat palvelut (Microsoftin "OK to disable" -ohjeen
+        # mukaisesti). Kaikki palautuvat RESTORE.ps1:llä.
+        'WinRM'            = 'Windows Remote Management (etähallinta / PowerShell Remoting). Ei tarvita kotikoneessa; parantaa myös tietoturvaa.'
+        'TroubleshootingSvc' = 'Microsoftin suosittelema automaattinen vianmääritys. Get Help ja vianmääritys ovat jo pois; ei vaikuta peleihin.'
+        'DmEnrollmentSvc'  = 'Laitehallinnan (MDM/Intune) rekisteröinti. Ei tarvita henkilökohtaisessa kotikoneessa.'
+        'NcdAutoSetup'     = 'Verkkolaitteiden automaattinen asennus (UPnP-verkkoon). Ei tarvita pelaamiseen.'
+        'WebClient'        = 'WebDAV-asiakas (vanhentunut etätiedostojärjestelmä). Ei tarvita; poissa myös hyökkäyspinnasta.'
+        'KtmRm'            = 'MSDTC:n transaktioiden hallinta. Ei tarvita ilman tietokantatransaktioita.'
+        'MSDTC'            = 'Distributed Transaction Coordinator: tietokantatransaktiot (esim. SQL Server). Ei tarvita pelaamiseen.'
+        'NetTcpPortSharing' = '.NET WCF -porttien jako. Vain palvelinsovelluksille; ei tarvita kotikoneessa.'
+        'SNMPTRAP'         = 'SNMP-trap-valvontaloukku. Vain verkonvalvontatyökaluille.'
+        'SensorService'    = 'Anturien hallinta (mm. näytön automaattinen kierto). Ei tarvita läppärissä, joka ei ole tablettitilassa.'
+        'SensorDataService' = 'Anturitietojen jakelu sovelluksille. Anturipalvelut ovat muutenkin pois; ei vaikuta peleihin.'
+        'PNRPsvc'          = 'Peer Name Resolution Protocol (vertaisverkko). Vanha; ei tarvita.'
+        'p2psvc'           = 'Peer Networking Grouping (vertaisryhmät). Vanha; ei tarvita.'
+        'p2pimsvc'         = 'Peer Networking Identity Manager. Vanha; ei tarvita.'
+        'PNRPAutoReg'      = 'PNRP-konenimijulkaisu. Vanha; ei tarvita.'
+        'RpcLocator'       = 'RPC Locator (vanhentunut etä-RPC-nimipalvelu).'
+        'SSDPSRV'          = 'SSDP/UPnP-löytö. UPnP/DLNA-laitteet (esim. TV tai konsoli) eivät näy verkossa.'
+        'upnphost'         = 'UPnP-isäntä. UPnP-laitteiden jako/isännöinti pois; ei vaikuta Wi-Fiin eikä nettiliikenteeseen.'
+        'QWAVE'            = 'Quality Windows Audio Video Experience (QoS kotiverkon AV-striimaukseen). Ei tarvita pelaamiseen.'
+        'WEPHOSTSVC'       = 'Windows Encryption Provider Host (yritysten EAS-salauspalvelut). Ei tarvita kotikoneessa.'
+        'WiaRpc'           = 'Kuvaskaanninta edeltävät tapahtumat; stisvc on jo pois.'
+        'WFDSConMgrSvc'    = 'Wi-Fi Direct -yhteydet (langaton näyttö / Miracast, telakointi). Ei tarvita pelaamiseen.'
+        'Wcncsvc'          = 'Windows Connect Now (WPS-reitittimen asetusesikävely). Ei tarvita.'
+        'lltdsvc'          = 'Link-Layer Topology Discovery Mapper (verkkokartan muodostus). Ei tarvita.'
+        'fdPHost'          = 'Function Discovery Provider Host (verkkolaitteiden/jaettujen kansioiden löytö). Verkkolöytö pois.'
+        'FDResPub'         = 'Function Discovery Resource Publication (tämän koneen julkaisu verkkoon). Verkkolöytö pois.'
+        'MSiSCSI'          = 'iSCSI-initiaattori (verkkolevyt). Ei tarvita kotikoneessa.'
+        'AxInstSV'         = 'ActiveX Installer (vanha Internet Explorer -komponentti).'
+        'PeerDistSvc'      = 'BranchCache (yritysverkkojen välimuisti). Ei tarvita kotikoneessa.'
+        'workfolderssvc'   = 'Work Folders (yrityksen työkansioiden synkronointi). Ei tarvita kotikoneessa.'
+        'autotimesvc'      = 'Cellular Time (matkapuhelinverkon kellonaika). Koneessa ei ole matkapuhelinmodeemia.'
+        'wlpasvc'          = 'SIM-profiilien hallinta (matkapuhelindata). Ei tarvita; Wi-Fi ei käytä tätä.'
+        'WwanSvc'          = 'Mobiililaajakaista (WWAN). Koneessa ei ole matkapuhelinmodeemia; ei vaikuta Wi-Fiin.'
+        'shpamsvc'         = 'Shared PC Account Manager (kioski-/yhteiskäyttökoneet). Ei tarvita henkilökohtaisessa koneessa.'
+        'spectrum'         = 'Windows Perception Service (tilallinen laskenta / HoloLens). Ei tarvita.'
+        'perceptionsimulation' = 'Windows Perception Simulation (tilallisen laskennan simulointi). Ei tarvita.'
+        'smphost'          = 'Microsoft Storage Spaces SMP (tallennustilojen hallinta). Ei tarvita yhdellä NVMe-levyllä.'
     }
     foreach ($sn in $svcTrim.Keys) {
         Set-ServiceStart -Name $sn -Start 4 -Why $svcTrim[$sn] -Stop
@@ -3251,8 +3676,26 @@ if ($KeepServices) {
     foreach ($hn in $hpTelemetryNames) {
         Set-ServiceStart -Name $hn -Start 4 -Why 'HP:n telemetria (Touchpoint/Insights Analytics). Ei vaikuta OMEN Gaming Hubiin eikä ajureihin.' -Stop
     }
+    # Per-user-palveluiden mallit (eivät näy services.msc:ssä; Microsoftin dokumentoima tapa:
+    # HKLM\SYSTEM\CurrentControlSet\Services\<malli>\Start = 4 -> palvelu jää pois käytöstä
+    # seuraavasta kirjautumisesta alkaen). Nämä liittyvät puhelimeen, yhteystietoihin,
+    # sähköposti-/kalenterisynkronointiin ja pelitallennukseen, jotka on jo poistettu tai
+    # estetty. Ilmoitukset (WpnUserService), Bluetooth (BluetoothUserService), leikepöytä
+    # (cbdhsvc), sieppaus (CaptureService) ja tulostus (PrintWorkflowUserSvc) JÄÄVÄT.
+    $userSvcTrim = [ordered]@{
+        'CDPUserSvc'            = 'Connected Devices Platform User Service: lähijako, puhelin- ja laitejatkot (Phone Link on jo poistettu).'
+        'OneSyncSvc'            = 'Sync Host: sähköpostin, yhteystietojen ja kalenterin synkronointi. Posti-/kalenterisovellukset on poistettu.'
+        'PimIndexMaintenanceSvc' = 'Contact Data: yhteystietojen indeksointi (People on poistettu).'
+        'UnistoreSvc'           = 'User Data Storage: yhteystietojen, kalenterin ja viestien tallennus (sovellukset poistettu).'
+        'UserDataSvc'           = 'User Data Access: sovellusten pääsy yhteystietoihin ja kalenteriin (sovellukset poistettu).'
+        'BcastDVRUserService'   = 'Game DVR and Broadcast User Service: pelitallennus ja lähetys (Game DVR on jo pois).'
+        'MessagingService'      = 'Messaging Service: tekstiviestit (Phone Link on jo poistettu).'
+    }
+    foreach ($un in $userSvcTrim.Keys) {
+        Set-UserServiceTemplate -Name $un -Start 4 -Why $userSvcTrim[$un]
+    }
     if (-not $AuditOnly) {
-        Write-Log '   Xbox-palvelut, Defender, Windows Update, palomuuri, tulostus ja Event Log jätettiin ennalleen.' -Color DarkGray
+        Write-Log '   Xbox-palvelut, Defender, Windows Update, palomuuri, tulostus ja Event Log jätettiin ennalleen. Per-user-palvelut (CDP/OneSync/Contact/UserData/BcastDVR/Messaging) poistuvat käytöstä seuraavasta kirjautumisesta alkaen; ilmoitukset, Bluetooth, leikepöytä, kuvakaappaus ja tulostus jäivät ennalleen.' -Color DarkGray
     }
 }
 
@@ -3321,6 +3764,13 @@ if ($KeepTasks) {
         '\Microsoft\Windows\Device Setup\Metadata Refresh'                              = 'Laite-metatietojen haku (kumppanisovellusten automaattiasennus on jo estetty politiikalla).'
         '\Microsoft\Windows\Diagnosis\Scheduled'                                         = 'Ajastettu vianmääritys.'
         '\Microsoft\Windows\WDI\ResolutionHost'                                          = 'WDI-ongelmanratkaisun taustatehtävä.'
+        '\Microsoft\Windows\Workplace Join\Automatic-Device-Join'                       = 'Työpaikan/Azure AD -liitos (työkoneet). Ei tarvita henkilökohtaisessa koneessa.'
+        '\Microsoft\Windows\SettingSync\BackgroundUploadTask'                            = 'Asetusten pilvisynkronoinnin taustalataus (settings sync).'
+        '\Microsoft\Windows\SettingSync\NetworkStateChangeTask'                          = 'Asetusten pilvisynkronoinnin verkkotilatehtävä.'
+        '\Microsoft\Windows\Speech\SpeechModelDownloadTask'                             = 'Puhemallien lataus (online-puhe on jo pois).'
+        '\Microsoft\Windows\Shell\FamilySafetyMonitor'                                   = 'Microsoft Family -valvonnan tarkistus (Family-sovellus on poistettu).'
+        '\Microsoft\Windows\Shell\FamilySafetyRefresh'                                   = 'Microsoft Family -valvonnan päivitys.'
+        '\Microsoft\Windows\Shell\FamilySafetyUpload'                                    = 'Microsoft Family -valvonnan tietojen lähetys.'
     }
     # 13b. NVIDIA:n telemetriatehtävät (NvTmRep/NvTmMon/NvTmCR) vain vanhemmilla ajureilla.
     # Uusissa NVIDIA App -ajureissa niitä ei ole; päivitys- ja profiilitehtäviin
@@ -3694,7 +4144,7 @@ Write-Host '   1. Käynnistä kone uudelleen (HAGS, VBS, Fullscreen Optimization
 Write-Host '   2. Pelaa verkkovirralla ja aseta OMEN Gaming Hubista suorituskykytila (Performance) pelien ajaksi.' -ForegroundColor Gray
 Write-Host '   2b. Virransuunnitelma: HP Victus Ultimate (AC: min 5 %, max 100 %, boost Aggressive, boost-politiikka 100 %, EPP 25 %, core parking pois/100 %) + Asetukset > Virta ja akku > Tehotila: Best performance, Energy Saver pois. NPU: tarkista Tehtävänhallinta > Suorituskyky > NPU0; jos puuttuu, asenna AMD NPU -ajuri (Windows Update > Valinnaiset päivitykset tai HP).' -ForegroundColor Gray
 Write-Host '   2c. RTX 5050: NVIDIA Control Panel > 3D-asetukset > Virranhallintatila = Suosi enimmäissuorituskykyä; Low Latency Mode = On (kilpapelit Ultra). OMEN Gaming Hub: GPU-tila Discrete/MUX jos tarjolla. Peli täydellä polulla: -BoostGameExe "C:\Games\...\peli.exe" (asettaa myös GpuPreference=2).' -ForegroundColor Gray
-Write-Host '   2d. Näyttö ja NVIDIA App: Asetukset > Näyttö > Lisäasetukset > valitse suurin virkistystaajuus (esim. 144 Hz). NVIDIA App: Instant Replay / ShadowPlay pois, jos et käytä (vie GPU-tehoa).' -ForegroundColor Gray
+Write-Host '   2d. Näyttö ja NVIDIA App: skripti asettaa suurimman tuetun virkistystaajuuden kiinteäksi (Victus 15: 144 Hz, kohta 3b). Jos jokin peli jää 60 Hz:iin, tarkista Asetukset > Näyttö > Lisäasetukset > Virkistystaajuus. NVIDIA App: Instant Replay / ShadowPlay pois, jos et käytä (vie GPU-tehoa).' -ForegroundColor Gray
 Write-Host '   2e. Tuulettimet: MSI Afterburner säätää vain GPU:n tuuletinta. HP:n CPU-/järjestelmätuuletinta varten Ohman.exe (ladattu kansioon %LOCALAPPDATA%\Programs\Ohman, SHA-256 vahvistettu): aja järjestelmänvalvojana, valitse Max tai käyrä. Älä käytä OMEN Gaming Hubin tuuletinohjausta samaan aikaan. Vaihtoehto: OmenCore.' -ForegroundColor Gray
 Write-Host '   3. MSI Afterburner: avaa kerran. Säädä OSD RTSS:llä. ÄLÄ flashaa VBIOS:ää. Alivoltitus (Ctrl+F) ja GPU:n tuuletinkäyrä vain käsin ja omalla vastuulla. CPU-/järjestelmätuuletinta Afterburner ei säädä (käytä Ohmania).' -ForegroundColor Gray
 Write-Host '   4. AMD Software (Adrenalin): tarkista että ajuri asentui; Vari-Bright pois päältä jos kuva tummenee akulla.' -ForegroundColor Gray
@@ -3719,6 +4169,8 @@ Write-Host '   - Taustasovellukset: taustalta estetään turhat bloat-/mainossov
 Write-Host '   - Wi-Fi: virransäästö pois päältä sekä AC:lla että akulla (max suorituskyky aina) ja ajurin sallimat Wi-Fi-virransäästöt (Selective Suspend, U-APSD, Device Sleep on Disconnect) pois. DNS:ään ei kosketa.' -ForegroundColor Gray
 Write-Host '   - Suorituskykyasetukset (paras suorituskyky, system.cpl) poistavat animaatiot ja varjot: käyttöliittymä on nopeampi, mutta teksti voi näyttää karheammalta, kunnes "Sileät näytön reunat" palautetaan Suorituskykyasetuksista. Palautuu RESTORE.ps1:llä.' -ForegroundColor Gray
 Write-Host '   - Ohman (tuuletinohjaus) ladataan käyttäjän kansioon eikä sitä käynnistetä automaattisesti; se on kolmannen osapuolen sovellus (ei HP:n virallinen). Älä käytä OMEN Gaming Hubin tuuletinohjausta samaan aikaan. RESTORE.ps1 ei poista ladattua Ohman.exe-tiedostoa.' -ForegroundColor Gray
+Write-Host '   - Palvelut: 79 tavallista palvelua ja 7 per-user-palvelumallia pois. Verkkolöytö/UPnP (SSDPSRV, upnphost, fdPHost, FDResPub, lltdsvc, WFDSConMgrSvc, NcdAutoSetup) pois -> UPnP/DLNA-laitteet (TV, konsoli), langaton näyttö ja verkkokartan löytö eivät toimi; Wi-Fi, internet, tulostus (Spooler) ja Xbox/Game Pass -palvelut toimivat. WinRM pois -> etähallinta/PowerShell Remoting ei toimi. DsmSvc (Device Setup Manager) jäi päälle, koska Microsoft varoittaa sen haittaavan ajuri-/laiteohjelmien asennusta (laite-metatietojen automaattiasennus on jo estetty politiikalla). Per-user-palvelut (CDP/OneSync/Contact/UserData/BcastDVR/Messaging) pois -> lähijako, puhelinjatkot, posti-/kalenterisynkronointi ja pelitallennus eivät toimi; ilmoitukset, Bluetooth, leikepöytä, kuvakaappaus ja tulostus toimivat. Anturipalvelut (SensorService, SensorDataService, SensrSvc) pois -> automaattinen kierto/kirkkaus ja anturisovellukset eivät toimi. Kaikki palautuvat RESTORE.ps1:llä.' -ForegroundColor Gray
+Write-Host '   - Näyttö: skripti asettaa suurimman tuetun virkistystaajuuden kiinteäksi (Victus 15: 144 Hz) Win32 ChangeDisplaySettingsEx -kutsulla samalla resoluutiolla; RESTORE.ps1 palauttaa aiemman taajuuden (kohta 5g). Dynaamista virkistystaajuutta (DRR) ei kytketä erikseen, koska Windows 11:ssä ei ole tuettua julkista APIa/registryä sille. Jos Asetukset > Näyttö > Lisäasetukset näyttää DRR-kytkimen, pidä se pois päältä.' -ForegroundColor Gray
 Write-Host '   - Sijaintipalvelu (lfsvc) ja aikavyöhykkeen automaattipäivitys (Tzautoupdate) ovat pois: automaattinen aikavyöhyke ja sijaintia pyytävät sovellukset eivät toimi. Paikallinen AI-säntä (WSAIFabricSvc) on pois: Copilot-, Recall- ja Click to Do -toiminnot eivät toimi (selaimen Copilot toimii yhä). InventorySvc, whesvc ja wuqisvc (yhteensopivuus-, diagnostiikka- ja käyttötietokeruu; whesvc hoitaa myös energiansäästöautomaation) ovat pois. Virheraportointi on pois (ei automaattisia kaatumisraportteja); OneSettings-politiikka voi estää joidenkin osien dynaamisen konfiguraation (Pro/Enterprise). RESTORE.ps1 palauttaa nämä.' -ForegroundColor Gray
 Write-Host '   - Widgets-paketit (Windows Web Experience Pack, Start Experiences, Widgets Platform Runtime) poistettiin: Widgets ja Win+W eivät toimi; Store tai Windows Update voi palauttaa ne. Poistetut sovellukset eivät palaudu RESTORE.ps1:llä.' -ForegroundColor Gray
 Write-Host '   - Esteettömyyspikakuvakkeet (Sticky/Filter/Toggle Keys) eivät enää avaa ponnahdusikkunaa pelin päälle (oletusarvot ilman pikakuvakebittiä; jos ominaisuus oli päällä, sekin sammuu; takaisin Asetuksista tai RESTORE.ps1:llä). HP:n telemetriapalvelut (Touchpoint/Insights Analytics) ovat pois; OMEN Gaming Hubin HSA-palveluihin ei kosketa.' -ForegroundColor Gray

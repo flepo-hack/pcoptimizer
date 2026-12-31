@@ -51,7 +51,7 @@ if ($errors.Count -gt 0) {
 $fnNames = @(
     'Write-Log','Get-RegRaw','Test-SecretPath','Format-SafeValue','Get-NicAdvancedTarget','Test-BloatAppx',
     'Build-RestoreScript','Get-ProcessSummary','Get-PowerCfgValue','Set-PowerCfgValue','Test-ModernStandby',
-    'Invoke-CpuBoostCheck','Merge-KeyValueString','Set-DxPreferencePair','Set-PowerOverlayAcValue','Test-OnAc','Add-ValueRestore','Add-NvidiaTelemetryTasks','Select-HpTelemetryServices','Set-ServiceStart','Select-BackgroundAppEntries','Set-BackgroundAppState','Test-HpBloatApp','Get-BackgroundAppDenyList','Test-BackgroundAppDenied','Get-FileSha256Hex','Select-OhmanAsset'
+    'Invoke-CpuBoostCheck','Merge-KeyValueString','Set-DxPreferencePair','Set-PowerOverlayAcValue','Test-OnAc','Add-ValueRestore','Add-NvidiaTelemetryTasks','Select-HpTelemetryServices','Set-ServiceStart','Set-UserServiceTemplate','Initialize-DisplayModeApi','Get-DisplayMaxRateTarget','Set-DisplayMaxRefreshRate','Select-BackgroundAppEntries','Set-BackgroundAppState','Test-HpBloatApp','Get-BackgroundAppDenyList','Test-BackgroundAppDenied','Get-FileSha256Hex','Select-OhmanAsset'
 )
 $allFns = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true))
 $dupFns = @($allFns | Group-Object Name | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
@@ -94,6 +94,7 @@ $script:PowerCfgCalls = New-Object System.Collections.Generic.List[string]
 $script:PowerCfgSetShouldFail = $false
 $script:PowerCfgSetMismatch = $false
 $script:PowerCfgFailOverlayGuid = ''
+$script:PowerCfgFailOverlayAlias = $false
 $script:OverlayAliasGuid = ''
 $script:PwrAvailText = ''
 function powercfg {
@@ -103,8 +104,11 @@ function powercfg {
     if ($cmd -eq '/setacvalueindex' -or $cmd -eq '/setdcvalueindex') {
         if ($script:PowerCfgSetShouldFail) { $global:LASTEXITCODE = 1; return }
         $scheme = [string]$a[1]
+        if ($scheme -eq 'OVERLAY_SCHEME_MAX') {
+            if ($script:PowerCfgFailOverlayAlias) { $global:LASTEXITCODE = 1; return }
+            if ($script:OverlayAliasGuid) { $scheme = $script:OverlayAliasGuid } else { $global:LASTEXITCODE = 1; return }
+        }
         if ($script:PowerCfgFailOverlayGuid -and $scheme -eq $script:PowerCfgFailOverlayGuid) { $global:LASTEXITCODE = 1; return }
-        if ($scheme -eq 'OVERLAY_SCHEME_MAX' -and $script:OverlayAliasGuid) { $scheme = $script:OverlayAliasGuid }
         $sub = [string]$a[2]; $setting = [string]$a[3]; $val = [int]$a[4]
         if ($script:PowerCfgSetMismatch) { $val = 77 }
         $vn = if ($cmd -eq '/setacvalueindex') { 'ACSettingIndex' } else { 'DCSettingIndex' }
@@ -178,6 +182,7 @@ $OSET_EPP = '36687f9e-e3a5-4dbf-b1dc-15eb381c6863'
 $OSET_MIN = '893dee8e-2bef-41e0-89c6-b55d0929964c'
 
 $script:RegStore = @{}; $script:PowerCfgCalls.Clear()
+$script:OverlayAliasGuid = $OV
 Set-MockReg "$($script:PowerSchemesReg)\$OV\$OSUB\$OSET_EPP" 'ACSettingIndex' 33
 Set-MockReg "$($script:PowerSchemesReg)\$OV\$OSUB\$OSET_EPP" 'DCSettingIndex' 50
 $r = Set-PowerOverlayAcValue -Overlay $OV -Sub $OSUB -Setting $OSET_EPP -Value 0
@@ -186,24 +191,25 @@ Check 'overlay: 33 -> 0 returns 2 (changed)' ($r -eq 2 -and $script:PowerCfgCall
 Check 'overlay: AC written 0' ($ovAfter.AC -eq 0)
 Check 'overlay: DC untouched (50)' ($ovAfter.DC -eq 50)
 Check 'overlay: only AC command used' (($script:PowerCfgCalls -join '|') -match '/setacvalueindex' -and -not (($script:PowerCfgCalls -join '|') -match '/setdcvalueindex'))
+Check 'overlay: alias OVERLAY_SCHEME_MAX used first' (($script:PowerCfgCalls[0] -join ' ') -match '^/setacvalueindex OVERLAY_SCHEME_MAX ' )
 
 $script:PowerCfgCalls.Clear()
 $r = Set-PowerOverlayAcValue -Overlay $OV -Sub $OSUB -Setting $OSET_EPP -Value 0
 Check 'overlay: already 0 returns 1, no powercfg call' ($r -eq 1 -and $script:PowerCfgCalls.Count -eq 0)
 
-# Suora GUID-kirjoitus epäonnistuu -> alias OVERLAY_SCHEME_MAX toimii.
+# Alias OVERLAY_SCHEME_MAX epäonnistuu -> suora GUID-varakirjoitus toimii.
 $script:RegStore = @{}; $script:PowerCfgCalls.Clear()
 Set-MockReg "$($script:PowerSchemesReg)\$OV\$OSUB\$OSET_MIN" 'ACSettingIndex' 5
 Set-MockReg "$($script:PowerSchemesReg)\$OV\$OSUB\$OSET_MIN" 'DCSettingIndex' 5
-$script:PowerCfgFailOverlayGuid = $OV
+$script:PowerCfgFailOverlayAlias = $true
 $script:OverlayAliasGuid = $OV
 $r = Set-PowerOverlayAcValue -Overlay $OV -Sub $OSUB -Setting $OSET_MIN -Value 80
-$script:PowerCfgFailOverlayGuid = ''
+$script:PowerCfgFailOverlayAlias = $false
 $script:OverlayAliasGuid = ''
 $ovMin = Get-PowerCfgValue -Scheme $OV -Sub $OSUB -Setting $OSET_MIN
-Check 'overlay: direct GUID fails -> alias fallback returns 2' ($r -eq 2 -and $script:PowerCfgCalls.Count -eq 2)
-Check 'overlay: alias call used OVERLAY_SCHEME_MAX' (($script:PowerCfgCalls -join '|') -match '/setacvalueindex OVERLAY_SCHEME_MAX')
-Check 'overlay: alias wrote min 80 %, DC stays 5' ($ovMin.AC -eq 80 -and $ovMin.DC -eq 5)
+Check 'overlay: alias fails -> direct GUID fallback returns 2' ($r -eq 2 -and $script:PowerCfgCalls.Count -eq 2)
+Check 'overlay: alias first then direct GUID used' (($script:PowerCfgCalls[0] -join ' ') -match '^/setacvalueindex OVERLAY_SCHEME_MAX ' -and ($script:PowerCfgCalls[1] -join ' ') -match ('^/setacvalueindex ' + [regex]::Escape($OV) + ' '))
+Check 'overlay: direct fallback wrote min 80 %, DC stays 5' ($ovMin.AC -eq 80 -and $ovMin.DC -eq 5)
 
 # Molemmat kirjoitukset epäonnistuvat -> 0, arvo ei muutu.
 $script:Log.Clear(); $script:PowerCfgCalls.Clear()
@@ -212,7 +218,7 @@ $r = Set-PowerOverlayAcValue -Overlay $OV -Sub $OSUB -Setting $OSET_MIN -Value 2
 $script:PowerCfgSetShouldFail = $false
 $ovMin2 = Get-PowerCfgValue -Scheme $OV -Sub $OSUB -Setting $OSET_MIN
 Check 'overlay: write fails -> returns 0, value unchanged' ($r -eq 0 -and $ovMin2.AC -eq 80)
-Check 'overlay: failure tried direct + alias' ($script:PowerCfgCalls.Count -eq 2)
+Check 'overlay: failure tried alias + direct' ($script:PowerCfgCalls.Count -eq 2 -and ($script:PowerCfgCalls[0] -join ' ') -match '^/setacvalueindex OVERLAY_SCHEME_MAX ' -and ($script:PowerCfgCalls[1] -join ' ') -match ('^/setacvalueindex ' + [regex]::Escape($OV) + ' '))
 
 # ---- 4. Merge-KeyValueString + Set-DxPreferencePair ----
 Check 'merge: empty -> Key=Value;' ((Merge-KeyValueString -Current '' -Key 'SwapEffectUpgradeEnable' -Value '1') -eq 'SwapEffectUpgradeEnable=1;')
@@ -534,6 +540,45 @@ Check 'nic: Wi-Fi device sleep on disconnect off' ((Get-NicAdvancedTarget -Keywo
 Check 'nic: Wi-Fi power-save by display name (EN/FI)' (((Get-NicAdvancedTarget -Keyword 'Foo' -DisplayName 'WMM Power Save' -ValidRegistryValues @('0','1') -CurrentValue '1') -eq 0) -and ((Get-NicAdvancedTarget -Keyword 'Foo' -DisplayName 'Valikoiva keskeytys' -ValidRegistryValues @('0','1') -CurrentValue '1') -eq 0))
 Check 'nic: MIMO power save (multi-value) untouched' ($null -eq (Get-NicAdvancedTarget -Keyword '*EnableMIMOPowerSaveMode' -DisplayName 'MIMO Power Save Mode' -ValidRegistryValues @('0','1','2','3') -CurrentValue '0'))
 
+# ---- 7b. Näytön suurin tuettu virkistystaajuus ----
+Check 'display: target 60 -> 144' ((Get-DisplayMaxRateTarget -CurrentHz 60 -Rates @(60, 144)) -eq 144)
+Check 'display: target already max stays' ((Get-DisplayMaxRateTarget -CurrentHz 144 -Rates @(60, 100, 144)) -eq 144)
+Check 'display: empty rates keeps current' ((Get-DisplayMaxRateTarget -CurrentHz 75 -Rates @()) -eq 75)
+Check 'display: lower rates never lower current' ((Get-DisplayMaxRateTarget -CurrentHz 120 -Rates @(60, 100)) -eq 120)
+Check 'display: picks max from unsorted list' ((Get-DisplayMaxRateTarget -CurrentHz 60 -Rates @(120, 60, 144, 90)) -eq 144)
+Check 'display: API compiles (VictusOpt.DisplayMode)' ((Initialize-DisplayModeApi) -and ('VictusOpt.DisplayMode' -as [type]))
+$dispDry = Set-DisplayMaxRefreshRate -WhatIfOnly
+Check 'display: WhatIfOnly returns result object' ($null -ne $dispDry -and $dispDry.PSObject.Properties.Name -contains 'Supported' -and $dispDry.PSObject.Properties.Name -contains 'Changed' -and $dispDry.PSObject.Properties.Name -contains 'Displays' -and $dispDry.PSObject.Properties.Name -contains 'Errors')
+$dcm = [regex]::Match($src, "(?s)\`$dispCs = @'\r?\n(.*?)\r?\n'@")
+Check 'display: RESTORE C# snippet found' $dcm.Success
+$dcmOk = $false
+if ($dcm.Success) { try { Add-Type -TypeDefinition $dcm.Groups[1].Value -ErrorAction Stop; $dcmOk = $true } catch { $dcmOk = $false } }
+Check 'display: RESTORE C# compiles (VictusOptRestore.Display)' $dcmOk
+
+# ---- 7c. Per-user-palvelumallit (Set-UserServiceTemplate) ----
+$script:ServicesDisabled = @{}
+$script:RegStore = @{}; $script:SetRegCalls.Clear(); $script:Log.Clear()
+$UST = 'HKLM:\SYSTEM\CurrentControlSet\Services\CDPUserSvc'
+Set-MockReg $UST 'Start' 3
+$script:AuditOnly = $false
+Set-UserServiceTemplate -Name 'CDPUserSvc' -Start 4 -Why 'testi'
+$ustRaw = Get-RegRaw -Path $UST -Name 'Start'
+Check 'user svc template: Start 3 -> 4 written' ($ustRaw.Value -eq 4 -and $script:SetRegCalls.Count -eq 1 -and $script:SetRegCalls[0].Name -eq 'Start')
+Check 'user svc template: recorded for RESTORE as not running' ($script:ServicesDisabled.ContainsKey('CDPUserSvc') -and $script:ServicesDisabled['CDPUserSvc'].WasRunning -eq $false -and $script:ServicesDisabled['CDPUserSvc'].OldStart -eq 3)
+$script:SetRegCalls.Clear(); $script:Log.Clear()
+Set-UserServiceTemplate -Name 'CDPUserSvc' -Start 4 -Why 'testi'
+Check 'user svc template: already 4 -> no write, no duplicate record' ($script:SetRegCalls.Count -eq 0 -and $script:ServicesDisabled.Count -eq 1)
+$script:SetRegCalls.Clear(); $script:Log.Clear()
+Set-UserServiceTemplate -Name 'OneSyncSvc' -Start 4 -Why 'testi'
+Check 'user svc template: missing template skipped with log' ($script:SetRegCalls.Count -eq 0 -and (($script:Log -join "`n") -match '\[OHITETTU \] käyttäjäpalvelumalli OneSyncSvc'))
+$script:RegStore = @{}; $script:SetRegCalls.Clear(); $script:Log.Clear()
+$USK = 'HKLM:\SYSTEM\CurrentControlSet\Services\MessagingService'
+Set-MockReg $USK 'Start' 3
+$script:AuditOnly = $true
+Set-UserServiceTemplate -Name 'MessagingService' -Start 4 -Why 'testi'
+$script:AuditOnly = $false
+Check 'user svc template: audit only logs plan, no write' ($script:SetRegCalls.Count -eq 0 -and (($script:Log -join "`n") -match '\[PÄIVITETTÄISIIN\] käyttäjäpalvelu MessagingService'))
+
 # ---- 8. Build-RestoreScript ----
 $script:Backup = Join-Path ([System.IO.Path]::GetTempPath()) 'VictusBackupTest'
 $script:NewValues = New-Object System.Collections.Generic.List[object]
@@ -552,6 +597,9 @@ $OVKEY2 = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\ded574
 $script:OverlayValueRestore.Add([pscustomobject]@{ Key = $OVKEY1; Existed = $true; OldValue = 33 }) | Out-Null
 $script:OverlayValueRestore.Add([pscustomobject]@{ Key = $OVKEY2; Existed = $false; OldValue = $null }) | Out-Null
 $script:ServicesDisabled = @{}
+$script:ServicesDisabled['CDPUserSvc'] = [pscustomobject]@{ OldStart = 3; WasRunning = $false }
+$script:DisplayModeChanges = New-Object System.Collections.Generic.List[object]
+$script:DisplayModeChanges.Add([pscustomobject]@{ Device = '\\.\DISPLAY1'; Width = 1920; Height = 1080; OldHz = 60; NewHz = 144; MaxHz = 144 }) | Out-Null
 $script:TasksDisabled = New-Object System.Collections.Generic.List[object]
 $script:PwrBeforeGuid = '381b4222-f694-41f0-9685-ff5bb260df2e'
 $script:PlanCreated = $true
@@ -596,6 +644,9 @@ Check 'RESTORE 5d tcp heuristics default' ($restore -match "netsh int tcp set he
 Check 'RESTORE 5e NPU xrt-smi default' ($restore.Contains("xrt-smi.exe'`r`nif (Test-Path -LiteralPath `$xrt) { & `$xrt configure --pmode default"))
 Check 'RESTORE 5e NPU Disable-PnpDevice' ($restore.Contains("Disable-PnpDevice -InstanceId 'PCI\VEN_1022&DEV_1502&SUBSYS_1D5C103C&REV_00\4&2B7B1A1&0&0008' -Confirm:`$false"))
 Check 'RESTORE overlay restore' ($restore -match 'VictusOptRestore\.Overlay')
+Check 'RESTORE 5g display refresh restore present and parses' ($restore.Contains('# 5g) Näytön virkistystaajuus takaisin') -and $restore.Contains('VictusOptRestore.Display') -and $restore.Contains("Apply('\\.\DISPLAY1', 60)") -and $re.Count -eq 0)
+Check 'RESTORE does not Start-Service for template-only per-user service' (-not $restore.Contains("Start-Service -Name 'CDPUserSvc'"))
+Check 'RESTORE 5g display restore before final message' ($restore.IndexOf('# 5g)') -ge 0 -and $restore.IndexOf('# 5g)') -lt $restore.IndexOf('Palautus valmis'))
 
 # ---- 9. Get-ProcessSummary (toimii myös Linuxissa) ----
 $ps = Get-ProcessSummary
@@ -809,28 +860,42 @@ Check 'static: TdrDelay never written' (-not ($src -match '(?i)Set-Reg[^\r\n]*Td
 Check 'static: no MSR/clock-lock tools' (-not ($src -match '(?i)WinRing0|Inspector\.exe|Ryzen Master|ammeter|smucmd'))
 Check 'static: no powercfg writes with 150' (-not ($src -match '/set(ac|dc)valueindex[^\r\n]*\s150\b'))
 
-# Palvelut: 42 kohdetta, ei suojattuja palveluja.
+# Palvelut: 79 kohdetta + 7 per-user-palvelumallia, ei suojattuja palveluja.
 $svcMatch = [regex]::Match($src, '(?s)\$svcTrim = \[ordered\]@\{(.*?)\r?\n    \}')
 $svcBlock = if ($svcMatch.Success) { $svcMatch.Groups[1].Value } else { '' }
 Check 'static: svcTrim block found' ($svcBlock.Length -gt 100)
-Check 'static: svcTrim has 42 services' (([regex]::Matches($svcBlock, "(?m)^\s*'[^']+'\s*=")).Count -eq 42)
+Check 'static: svcTrim has 79 services' (([regex]::Matches($svcBlock, "(?m)^\s*'[^']+'\s*=")).Count -eq 79)
 Check 'static: SmsRouter in svcTrim' ($svcBlock -match "'SmsRouter'\s*=")
 Check 'static: svcTrim has new services' ($svcBlock -match "'AJRouter'" -and $svcBlock -match "'diagsvc'" -and $svcBlock -match "'NvTelemetryContainer'")
 Check 'static: svcTrim has new background services (diaghub/CscService/Wecsvc/lfsvc)' ($svcBlock -match "'diagnosticshub\.standardcollector\.service'" -and $svcBlock -match "'CscService'" -and $svcBlock -match "'Wecsvc'" -and $svcBlock -match "'lfsvc'")
 Check 'static: svcTrim has earlier new services' ($svcBlock -match "'PcaSvc'" -and $svcBlock -match "'WerSvc'" -and $svcBlock -match "'DPS'" -and $svcBlock -match "'PushToInstall'" -and $svcBlock -match "'stisvc'")
-$svcProtected = @('WinDefend','mpssvc','wuauserv','BITS','WaaSMedicSvc','SecurityHealthService','wscsvc','EventLog','BFE','Crypto','XblAuthManager','XblGameSave','XboxNetApiSvc','XboxGipSvc','Spooler')
+$svcProtected = @('WinDefend','mpssvc','wuauserv','BITS','WaaSMedicSvc','SecurityHealthService','wscsvc','EventLog','BFE','Crypto','XblAuthManager','XblGameSave','XboxNetApiSvc','XboxGipSvc','Spooler','WpnService','Audiosrv','AudioEndpointBuilder','bthserv','BTAGService','FrameServer','TabletInputService','WbioSrvc','DsmSvc')
 $svcLeaks = @($svcProtected | Where-Object { $svcBlock -match ("'" + $_ + "'") })
 Check 'static: svcTrim has no protected services' ($svcLeaks.Count -eq 0)
 if ($svcLeaks.Count -gt 0) { Write-Host ('  protected in svcTrim: ' + ($svcLeaks -join ', ')) -ForegroundColor Red }
+Check 'static: svcTrim has round-6 safe services' ($svcBlock -match "'WinRM'" -and $svcBlock -match "'TroubleshootingSvc'" -and $svcBlock -match "'DmEnrollmentSvc'" -and $svcBlock -match "'NcdAutoSetup'" -and $svcBlock -match "'WebClient'" -and $svcBlock -match "'KtmRm'" -and $svcBlock -match "'MSDTC'" -and $svcBlock -match "'NetTcpPortSharing'" -and $svcBlock -match "'SNMPTRAP'")
+Check 'static: svcTrim has sensor/peer/network-discovery services' ($svcBlock -match "'SensorService'" -and $svcBlock -match "'SensorDataService'" -and $svcBlock -match "'PNRPsvc'" -and $svcBlock -match "'p2psvc'" -and $svcBlock -match "'p2pimsvc'" -and $svcBlock -match "'PNRPAutoReg'" -and $svcBlock -match "'RpcLocator'" -and $svcBlock -match "'SSDPSRV'" -and $svcBlock -match "'upnphost'" -and $svcBlock -match "'lltdsvc'" -and $svcBlock -match "'fdPHost'" -and $svcBlock -match "'FDResPub'" -and $svcBlock -match "'WFDSConMgrSvc'" -and $svcBlock -match "'Wcncsvc'")
+Check 'static: svcTrim has enterprise/legacy/radio services' ($svcBlock -match "'QWAVE'" -and $svcBlock -match "'WEPHOSTSVC'" -and $svcBlock -match "'WiaRpc'" -and $svcBlock -match "'MSiSCSI'" -and $svcBlock -match "'AxInstSV'" -and $svcBlock -match "'PeerDistSvc'" -and $svcBlock -match "'workfolderssvc'" -and $svcBlock -match "'autotimesvc'" -and $svcBlock -match "'wlpasvc'" -and $svcBlock -match "'WwanSvc'" -and $svcBlock -match "'shpamsvc'" -and $svcBlock -match "'spectrum'" -and $svcBlock -match "'perceptionsimulation'" -and $svcBlock -match "'smphost'")
+Check 'static: DsmSvc left enabled (driver install safety)' (-not ($svcBlock -match "'DsmSvc'") -and $src -match 'DsmSvc \(Device Setup Manager\) jää päälle')
+$userSvcMatch = [regex]::Match($src, '(?s)\$userSvcTrim = \[ordered\]@\{(.*?)\r?\n    \}')
+$userSvcBlock = if ($userSvcMatch.Success) { $userSvcMatch.Groups[1].Value } else { '' }
+Check 'static: userSvcTrim has 7 per-user templates' (([regex]::Matches($userSvcBlock, "(?m)^\s*'[^']+'\s*=")).Count -eq 7)
+Check 'static: userSvcTrim templates present' ($userSvcBlock -match "'CDPUserSvc'" -and $userSvcBlock -match "'OneSyncSvc'" -and $userSvcBlock -match "'PimIndexMaintenanceSvc'" -and $userSvcBlock -match "'UnistoreSvc'" -and $userSvcBlock -match "'UserDataSvc'" -and $userSvcBlock -match "'BcastDVRUserService'" -and $userSvcBlock -match "'MessagingService'")
+$userSvcProtected = @('WpnUserService','BluetoothUserService','cbdhsvc','CaptureService','PrintWorkflowUserSvc','DevicesFlowUserSvc')
+$userSvcLeaks = @($userSvcProtected | Where-Object { $userSvcBlock -match ("'" + $_ + "'") })
+Check 'static: userSvcTrim keeps notifications/Bluetooth/clipboard/capture/printing' ($userSvcLeaks.Count -eq 0)
+Check 'static: Set-UserServiceTemplate used in loop' ($src -match 'function Set-UserServiceTemplate' -and $src -match 'foreach \(\$un in \$userSvcTrim\.Keys\)' -and $src -match 'Set-UserServiceTemplate -Name \$un -Start 4 -Why \$userSvcTrim\[\$un\]')
 
 Check 'static: new tasks present' ($src -match 'StartupAppTask' -and $src -match 'PcaPatchDbTask' -and $src -match 'WinSAT' -and $src -match 'RunFullMemoryDiagnostic')
 $taskMatch = [regex]::Match($src, '(?s)\$taskTrim\s*=\s*\[?ordered\]?@\{(.*?)\r?\n    \}')
 $taskBlock = if ($taskMatch.Success) { $taskMatch.Groups[1].Value } else { '' }
 Check 'static: taskTrim block found' ($taskBlock.Length -gt 100)
-Check 'static: taskTrim has 36 tasks' (([regex]::Matches($taskBlock, "(?m)^\s*'[^']+'\s*=")).Count -eq 36)
+Check 'static: taskTrim has 43 tasks' (([regex]::Matches($taskBlock, "(?m)^\s*'[^']+'\s*=")).Count -eq 43)
 Check 'static: new safe tasks (Metadata Refresh, Diagnosis Scheduled, WDI ResolutionHost)' ($taskBlock -match 'Device Setup\\Metadata Refresh' -and $taskBlock -match 'Windows\\Diagnosis\\Scheduled' -and $taskBlock -match 'WDI\\ResolutionHost')
 Check 'static: telemetry tasks added (Device census, OneSettings, FeatureConfig, SQM, Sustainability)' ($taskBlock -match 'Device Information\\Device User' -and $taskBlock -match 'OneSettings\\RefreshCache' -and $taskBlock -match 'UsageDataFlushing' -and $taskBlock -match 'UsageDataReporting' -and $taskBlock -match 'BootstrapUsageDataReporting' -and $taskBlock -match 'PI\\Sqm-Tasks' -and $taskBlock -match 'SustainabilityTelemetry')
 Check 'static: Sysmain tasks added' ($taskBlock -match 'Sysmain\\ResPriStaticDbSync' -and $taskBlock -match 'Sysmain\\WsSwapAssessmentTask')
+Check 'static: round-6 tasks added (Workplace Join, SettingSync, Speech, Family Safety)' ($taskBlock -match 'Workplace Join\\Automatic-Device-Join' -and $taskBlock -match 'SettingSync\\BackgroundUploadTask' -and $taskBlock -match 'SettingSync\\NetworkStateChangeTask' -and $taskBlock -match 'Speech\\SpeechModelDownloadTask' -and $taskBlock -match 'Shell\\FamilySafetyMonitor' -and $taskBlock -match 'Shell\\FamilySafetyRefresh' -and $taskBlock -match 'Shell\\FamilySafetyUpload')
+Check 'static: SettingSync NetworkStateManager left out' (-not ($taskBlock -match 'SettingSync\\NetworkStateManager'))
 Check 'static: NVIDIA telemetry tasks merged dynamically (NvTm only)' ($src.Contains("if (`$name -notmatch '^NvTm(Rep|Mon|CR)') { continue }") -and $src.Contains("Add-NvidiaTelemetryTasks -TaskTrim `$taskTrim -Tasks `$nvRootTasks") -and $src.Contains("if (`$script:HasNvidia) {"))
 $taskLeaks = @('WindowsUpdate', 'Defender', 'Firewall', 'ScheduledDefrag', 'Consolidator') | Where-Object { $taskBlock -match ("'" + $_ + "'") }
 Check 'static: taskTrim has no protected tasks (WU/Defender/Firewall/defrag)' ($taskLeaks.Count -eq 0)
@@ -899,6 +964,26 @@ Check 'static: Wi-Fi power saving off on AC and DC' ($src -match "12bbebe6-58d6-
 Check 'static: Wi-Fi power-save keywords off' ($src -match "'\*SelectiveSuspend'" -and $src -match "'\*uAPSD'" -and $src -match "'\*DeviceSleepOnDisconnect'")
 Check 'static: TCP autotuning normal' ($src -match 'netsh int tcp set global autotuninglevel=normal')
 Check 'static: no DNS writes' (-not ($src -match 'Set-DnsClientServerAddress|Set-DnsClientGlobalSetting|netsh\s+(?:interface\s+ip|int\s+ip)[^\r\n]*set\s+dns|Set-DnsServer'))
+
+# Uusi kierros 6: 144 Hz näyttö, 79 palvelua + 7 käyttäjäpalvelumallia, 43 tehtävää, power-hienosäätö.
+Check 'static: display max refresh rate section present' ($src -match '3b\. NÄYTTÖ: SUURIN TUETTU VIRKISTYSTAATUUS \(144 Hz\)')
+Check 'static: display uses Win32 EnumDisplaySettingsW / ChangeDisplaySettingsExW / CDS_TEST / CDS_UPDATEREGISTRY' ($src -match 'EnumDisplaySettingsW' -and $src -match 'ChangeDisplaySettingsExW' -and $src -match 'CDS_TEST' -and $src -match 'CDS_UPDATEREGISTRY' -and $src -match 'public static int SetRate')
+Check 'static: display section calls Set-DisplayMaxRefreshRate' ($src -match '\$dispRes = Set-DisplayMaxRefreshRate')
+Check 'static: display RESTORE 5g embedded' ($src -match '# 5g\) Näytön virkistystaajuus takaisin' -and $src -match 'namespace VictusOptRestore' -and $src -match 'VictusOptRestore\.Display')
+Check 'static: display change tracked for RESTORE' ($src -match '\$script:DisplayModeChanges\.Add\(' -and $src -match '\$script:DisplayModeChanges = New-Object')
+Check 'static: section 1 refresh warning points to auto set' ($src -match 'Asetetaan suurin tuettu virkistystaajuus automaattisesti \(kohta 3b\)')
+Check 'static: adaptive brightness off (AC 0 / DC 0)' ($src -match "fbd9aa66-9553-4097-ba44-ed6e9d65eab8' -AC 0 -DC 0")
+Check 'static: USB 3 link power management AC 0 / DC 2' ($src -match "d4e98f31-5ffe-4ce1-be31-1b38b384c009' -AC 0 -DC 2")
+Check 'static: overlay writes alias first then direct GUID fallback' ($src -match "/setacvalueindex 'OVERLAY_SCHEME_MAX'" -and $src.IndexOf("/setacvalueindex 'OVERLAY_SCHEME_MAX'") -lt $src.IndexOf('/setacvalueindex $Overlay $Sub $Setting $Value'))
+Check 'static: overlay reapplies active scheme after changes' ($src -match '& powercfg /setactive \$scheme 2>\$null')
+Check 'static: deny list includes Cortana and Print3D' ($src -match "'Microsoft\.549981C3F5F10_8wekyb3d8bbwe'" -and $src -match "'Microsoft\.Print3D_8wekyb3d8bbwe'")
+Check 'static: HP Connection Optimizer / Sure Connect manual removal note' ($src -match 'HP Connection Optimizer\|HP Sure Connect' -and $src -match 'Poista HP Connection Optimizer \(HP Sure Connect\) käsin')
+Check 'static: header documents per-user templates and DsmSvc' ($src -match '7 per-user-palvelumallia' -and $src -match 'DsmSvc \(Device Setup Manager\) jää päälle')
+Check 'static: summary documents display and services tradeoffs' ($src -match 'Palvelut: 79 tavallista palvelua ja 7 per-user-palvelumallia pois' -and $src -match 'Näyttö: skripti asettaa suurimman tuetun virkistystaajuuden kiinteäksi')
+Check 'static: display skips interlaced modes with DM_INTERLACED (0x2)' ($src -match 'dmDisplayFlags & 2' -and -not ($src -match 'dmDisplayFlags & 1'))
+Check 'static: display preserves orientation and fixed-output scaling' ($src -match 'DM_DISPLAYORIENTATION' -and $src -match 'DM_DISPLAYFIXEDOUTPUT' -and $src -match '0x00000080' -and $src -match '0x20000000')
+Check 'static: display error path adds manual note' ($src -match '(?s)\$dispRes\.Errors\.Count -gt 0.*?ManualNotes\.Add\(')
+Check 'static: display change mentions DRR check' ($src -match 'Dynaaminen virkistystaajuus \(DRR\) -kytkimen, pidä se pois päältä' -and $src -match 'Tarkista, ettei Dynaaminen virkistystaajuus \(DRR\) ole päällä')
 
 # ---- Yhteenveto ----
 Write-Host ''
