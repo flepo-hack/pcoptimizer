@@ -14,7 +14,7 @@
 
   LIPUT:
     -AuditOnly            ei muuta mitään, tulostaa suunnitelman
-    -SkipApps             älä asenna MSI Afterburneria, RTSS:ää tai AMD Adrenalinia
+    -SkipApps             älä asenna MSI Afterburneria, RTSS:ää tai AMD Adrenalinia äläkä lataa Ohmania
     -SkipDebloat          älä poista esiasennettuja turhaohjelmia
     -KeepServices         älä poista palveluita (WSearch, SysMain, telemetria...)
     -KeepTasks            älä poista ajastettuja taustatehtäviä
@@ -27,34 +27,68 @@
 
   MITÄ SKRIPTI TEKEE (oletuksena):
     1.  Varmuuskopioi muutettavat rekisteriavaimeen ja tekee RESTORE.ps1-palautusskriptin.
-    2.  Luo oman virransuunnitelman "HP Victus Ultimate": AC = peli/suorituskyky,
-        akku = viileä ja säästeliäs. Asettaa Windows 11:n tehotilaksi AC:lla
-        "Best performance" (akulla tehotilaa ei muuteta).
+    2.  Luo oman virransuunnitelman "HP Victus Ultimate". Modern Standby -koneissa (HP
+        Victus) se tehdään Balanced-pohjasta, jotta Windows 11:n tehotila (Power mode)
+        toimii; muilla koneilla High Performance -pohjasta. AC = peli/suorituskyky:
+        minimi 80 % (kellot korkealla, boost lähtee heti), max 100 %, boost Aggressive,
+        boost-politiikka 100 %, EPP 0 %, core parking -minimi 10 % (ytimiä saa parkkiin),
+        PCIe ASPM pois; akku =
+        viileä ja säästeliäs (minimi 5 %). Best performance -tehotilan (overlay) AC-arvot
+        asetetaan samoiksi, koska overlay muuten ylikirjoittaisi esim. EPP:n. Asettaa
+        AC:lla tehotilaksi "Best performance". Jos suunnitelman luonti ei onnistu,
+        asetukset tehdään nykyiseen suunnitelmaan (PowerSchemes-varmuuskopio palauttaa).
+    2b. NPU (AMD Ryzen AI): tarkistaa NPU-laitteen (PCI\VEN_1022&DEV_1502) tilan,
+        ottaa sen käyttöön jos se on poistettu käytöstä ja asettaa xrt-smi-työkalulla
+        NPU:n performance-tilaan (AC). Jos ajuria ei ole, kertoo mistä se asennetaan.
+    2c. RTX 5050 (NVIDIA): HAGS päälle, ikkunallisten pelien optimoinnit (flip-malli)
+        päälle, Fullscreen Optimizations pois, -BoostGameExe täydellä polulla: peli
+        käyttää RTX 5050:aa (GpuPreference=2) ja CPU-prioriteetti High. Ei ylikellotusta.
     3.  MMCSS-ajoitus: SystemResponsiveness = 10 (EI 0:aa), NetworkThrottlingIndex pois,
         Games-tehtävälle korkea prioriteetti, Win32PrioritySeparation = 38 (Programs).
     4.  Game Mode päälle, Game DVR / taustatallennus pois, Fullscreen Optimizations pois
-        (koko kone), HAGS päälle (HwSchMode=2). VBS / muistin eheys (Core Isolation) pois
-        oletuksena: TURVALLISUUS HEIKKENEE, vaatii uudelleenkäynnistyksen (-KeepVbs säilyttää).
+        (koko kone), HAGS päälle (HwSchMode=2), ikkunallisten pelien optimoinnit päälle.
+        VBS / muistin eheys (Core Isolation) pois oletuksena: TURVALLISUUS HEIKKENEE,
+        vaatii uudelleenkäynnistyksen (-KeepVbs säilyttää).
     5.  Power Throttling PÄÄLLE (PowerThrottlingOff=0): taustalla olevat selaimet ja
         sovellukset ajetaan EcoQoS-tilassa, jotta peli saa koneen. Selainten tausta-ajo
         suljetaan; TRIM varmistetaan päälle; muistin pakkaus ja sivutiedosto kuntoon.
     6.  Verkko: TCP ACK / Nagle ja TCP-heuristiikka pois, verkkokorttien virransäästö
         (EEE, Green Ethernet, packet coalescing...) ja keskeytysten moderointi pois, RSS päälle.
-        Hiiren kiihdytys pois.
-    7.  Mainokset, ehdotukset, telemetria, Widgets/Copilot/Spotlight-politiikat, käynnistysviive
-        ja NTFS-luontiaika pois sekä muut turvalliset rekisterihienosäädöt.
-    8.  Esiasennetut turhaohjelmat pois (McAfee/Norton-kokeilut, HP-mainosohjelmat,
-        some/uutiset/pelit) ja OneDrive poistetaan oletuksena (-KeepOneDrive säilyttää;
-        henkilökohtaiset tiedostot säilyvät). OMEN Gaming Hub, Xbox Game Pass -osat, Store ja
-        Windowsin perusohjelmat JÄÄVÄT.
-    9.  Turhat palvelut ja ajastetut tehtävät pois. Defender, palomuuri, Windows Update,
-        BitLocker, Event Log ja SSD:n TRIM-tehtävä (ScheduledDefrag) JÄÄVÄT PÄÄLLE.
+        Hiiren "Enhance pointer precision" pois (MouseSpeed/Threshold1/Threshold2 = 0).
+    7.  Mainokset, ehdotukset, telemetria, Widgets/Copilot/Spotlight-politiikat, OneSettings-
+        ja virheraportointihaut, syötteen/puheen keruu, Start-valikon suositukset, käynnistysviive
+        ja NTFS-luontiaika pois, taustasovellukset (UWP/Store) pois kaikilta (politiikka, käyttäjä
+        ja jokainen sovelluskohtainen merkintä; myös Microsoftin omat), Privacy & security -general-
+        kytkimet (kieliluettelo yms.) pois ja Suorituskykyasetukset (system.cpl): paras suorituskyky
+        -visuaalitehoste. Selainten tausta-ajo, startup boost ja verkkosivujen esilataus pois.
+        Esteettömyyspikakuvakkeet (Sticky/Filter/Toggle Keys) pois, jotta Shift 5x, oikea Shift
+        tai Num Lock eivät avaa ponnahdusikkunaa pelin päälle.
+    8.  Esiasennetut turhaohjelmat pois (McAfee/Norton-kokeilut, HP-mainosohjelmat ja
+        HP AI Experience Center, some/uutiset/pelit, AI Hub, M365 Companions, PC Manager,
+        Copilot-lisäosat, puhelin/Cross Device -tausta, Widgets-paketit) ja OneDrive
+        poistetaan oletuksena (-KeepOneDrive säilyttää; henkilökohtaiset tiedostot säilyvät;
+        puhelinintegrointi ei toimi ilman Cross Device -pakettia, asennettavissa Storesta;
+        Widgets ja Win+W eivät toimi ilman Widgets-paketteja, Store voi palauttaa ne).
+        OMEN Gaming Hub, HP:n pikanäppäimet, HP PC Hardware Diagnostics, Xbox Game Pass
+        -osat, Store ja Windowsin perusohjelmat JÄÄVÄT.
+    9.  Turhat palvelut ja ajastetut tehtävät pois (myös laiteinventaario-, OneSettings-,
+        FeatureConfig-, SQM- ja NVIDIA NvTm -telemetriatehtävät, paikallinen AI-säntä
+        WSAIFabricSvc, InventorySvc, whesvc, wuqisvc, anturi- ja aikavyöhykepalvelut sekä
+        HP:n Touchpoint/Insights-telemetria). Defender, palomuuri,
+        Windows Update, BitLocker, Event Log ja SSD:n TRIM-tehtävä (ScheduledDefrag) JÄÄVÄT PÄÄLLE.
     10. Asentaa MSI Afterburnerin (+ RTSS:n FPS-näyttöä varten) wingetillä ja AMD
         Software: Adrenalin Editionin AMD:n virallisella Auto-Detect-asennusohjelmalla,
-        jos niitä ei vielä ole.
-    11. Turvaverkko: korjaa aiempien "optimizer"-skriptien jättämiä haitallisia asetuksia
+        jos niitä ei vielä ole. Lataa lisäksi Ohman-tuuletinohjauksen (GitHub P4R1H/ohman,
+        SHA-256 vahvistettu) käyttäjän kansioon; sitä ei käynnistetä automaattisesti.
+    11. Tarkistaa lopussa, tekeekö CPU boostia (lyhyt 2 säikeen kuormitus + Windowsin
+        suorituskykymittari), tulostaa prosessimäärän ja kokoaa epäonnistuneet kohdat
+        yhteenvedoksi. Loki kirjoitetaan tiedostoon jo ajon aikana. 8 GB RAM:lla
+        svchost-palvelut ryhmitetään harvempiin prosesseihin (SvcHostSplitThresholdInKB)
+        ja NTFS:n 8.3-lyhytnimet pois.
+    12. Turvaverkko: korjaa aiempien "optimizer"-skriptien jättämiä haitallisia asetuksia
         (SystemResponsiveness 0/20, rikottu TRIM, poistettu muistin pakkaus, disabloitu
-        HAGS, disabloitu pagefile, poistettu kirjoitusvälimuistin tyhjennys, tms.).
+        HAGS, disabloitu pagefile, poistettu kirjoitusvälimuistin tyhjennys, AMD:n
+        C-tilat, tms.).
 
   MITÄ SKRIPTI EI TEE (tarkoituksella):
     - EI aseta SystemResponsiveness = 0. Microsoftin mukaan arvot < 10 rajataan 20:een,
@@ -65,13 +99,46 @@
     - VBS / muistin eheys (Core Isolation) sammutetaan oletuksena, koska käyttäjä pyysi sitä.
       TURVALLISUUS HEIKKENEE; -KeepVbs jättää sen päälle. Credential Guardiin, Kernel Shadow
       Stackiin eikä bcdedit-hypervisorasetuksiin kosketa.
-    - EI ylikellota GPU:ta, ei lukitse kelloja eikä pakota tehorajaa (kannettavan VBIOS ja
-      HP:n firmware hallitsevat niitä; Afterburnerilla voi säätää käsin omalla vastuulla).
+    - EI ylikellota GPU:ta, CPU:ta eikä NPU:ta, ei lukitse kelloja eikä pakota tehorajaa
+      (kannettavan VBIOS ja HP:n firmware hallitsevat niitä; Afterburnerilla voi säätää GPU:ta
+      käsin omalla vastuulla). NPU:n xrt-smi performance -tila on tuettu tapa.
+    - Taustasovellusten esto (UWP/Store) koskee kaikkia Store-sovelluksia, myös Microsoftin omia:
+      niiden taustailmoitukset ja taustasynkronointi lakkaavat. Selainten tausta-ajon estävät
+      niiden omat politiikat (kohta 10g), eivät UWP-esto. Käynnistys-sovellukset (Asetukset >
+      Sovellukset > Käynnistys) käydään läpi käsin: skripti ei sammuta kaikkia, koska listalla on
+      myös ajureita, HP:n pikanäppäimiä ja oma fan-control-sovellus.
+    - Suorituskykyasetukset (paras suorituskyky, system.cpl) poistavat käyttöliittymäanimaatiot ja
+      varjot: käyttöliittymä on nopeampi, mutta teksti voi näyttää karheammalta, kunnes "Sileät
+      näytön reunat" palautetaan Suorituskykyasetuksista. Palautuu RESTORE.ps1:llä.
+    - SvcHost-palveluiden ryhmitys (8 GB RAM) vähentää prosesseja ja hieman muistin
+      kulutusta, mutta heikentää palveluiden virhe-eristystä. Palautuu RESTORE.ps1:llä.
+    - AC-minimiteho 80 % pitää kellot korkealla: idle-kulutus ja lämpö nousevat hieman.
+      Akulla minimi on 5 %. CPU-boost on AC:lla aina käytettävissä (Aggressive, politiikka
+      100 %, EPP 0 %), mutta kaikkia ytimiä ei pakoteta hereille: core parking -minimi on 10 %.
+    - Paikallinen AI-säntä (WSAIFabricSvc) on pois: Copilot-, Recall-, Click to Do- ym.
+      paikalliset AI-toiminnot eivät toimi; ei vaikuta peleihin eikä selaimen Copilotiin.
+      HP:n telemetriapalvelut (Touchpoint/Insights Analytics) ovat pois, mutta OMEN Gaming Hubin
+      HSA-palveluihin (tuuletin, tehotilat) ei kosketa.
+    - Widgets-paketit poistetaan: Widgets ja Win+W eivät toimi; Store tai Windows Update voi
+      palauttaa ne. Esteettömyyspikakuvakkeet (Sticky/Filter/Toggle Keys) eivät avaa
+      ponnahdusikkunaa pelin päälle (oletusarvot ilman pikakuvakebittiä; jos ominaisuus oli
+      päällä, sekin sammuu; takaisin Asetuksista tai RESTORE.ps1:llä).
+    - Yhteensopivuusarviointi on pois (Microsoft Compatibility Appraiser -tehtävä ja
+      InventorySvc): Windows Update ei tee täyttä ohjelmisto-/ajuriyhteensopivuuden
+      ennakkoarviota ennen ominaisuuspäivitystä, ja uusien versiotarjousten arviointi voi
+      viivästyä. Pidä NVIDIA- ja AMD-ajurit ajan tasalla ennen isoja Windows-versiopäivityksiä.
+    - Puhelinintegrointi (Phone Link / Cross Device) poistetaan taustaprosessina; puhelintoiminnot
+      eivät toimi, kunnes Cross Device -paketti asennetaan takaisin Storesta.
     - EI koske bcdedit-ajastimiin (HPET/dynamictick/useplatformclock), ei disabloi MPO:ta,
       ei muuta DNS:ää eikä nosta audiodg.exe:n MMCSS-prioriteettia.
     - EI aseta rekisteriin kuolleita "GPU-teho" -avaimia (TdrDelay, MSI-tila, NVTweak...).
     - EI poista käyttäjän henkilökohtaisia tiedostoja (OneDrive-kansio ja tiedostot säilyvät).
     - EI tee BIOS-alivoltusta (FIVR/Curve Optimizer) eikä lisää RAM:ia: ne tehdään käsin.
+    - BIOS: ei yritä säätää XMP/EXPO-profiileja eikä muistin taajuutta. HP Victus BIOSissa niitä ei
+      ole; muisti käy JEDEC-profiililla (DDR5-5600). Ei pakota BIOSin tuuletinasetuksia eikä asenna
+      ydinajureja. Ohman on erillinen kolmannen osapuolen sovellus, joka ladataan käyttäjän
+      kansioon eikä käynnistetä automaattisesti. MSI Afterburnerin tuuletinohjaus koskee vain
+      GPU:ta, ei HP:n CPU-/järjestelmätuuletinta.
     - Ei automaattista Windows- tai ajuripäivitystä eikä BIOS-päivitystä.
 
   SALAISUUS: Set-Reg ja Backup-RegKey estävät kirjoitukset ja viennin salaisuuspolkuihin
@@ -127,6 +194,9 @@ if (-not [Environment]::Is64BitProcess) {
 function Write-Log {
     param([string]$Text, [System.ConsoleColor]$Color = 'Gray')
     $script:Log.Add($Text)
+    if ($script:LogFile) {
+        try { [System.IO.File]::AppendAllText($script:LogFile, $Text + "`r`n", [System.Text.Encoding]::UTF8) } catch { }
+    }
     Write-Host $Text -ForegroundColor $Color
 }
 
@@ -267,11 +337,25 @@ function Backup-RegKey {
     $file = Join-Path $script:Backup ('{0:D3}_{1}.reg' -f $script:BackupIndex, $safeTag)
     try {
         & reg.exe export $plain $file /y 2>$null | Out-Null
-        if (Test-Path -LiteralPath $file) { $script:Backups.Add($Path) | Out-Null }
+        if (Test-Path -LiteralPath $file) {
+            $script:Backups.Add($Path) | Out-Null
+            $script:BackupFiles.Add([pscustomobject]@{ File = [System.IO.Path]::GetFileName($file); Path = $plain }) | Out-Null
+        }
     } catch { }
 }
 
 # Ydin: kirjoita vain jos arvo oikeasti eroaa. Varmuuskopioi ensin, kirjoita, LUKE TAKAISIN.
+function Add-ValueRestore {
+    # Kirjaa arvon, jota ei ole tarkoitus varmuuskopioida koko avaimen .reg-viennillä
+    # (esim. HKLM\SYSTEM\CurrentControlSet\Control\SvcHostSplitThresholdInKB, jonka
+    # avain on aivan liian laaja: sisältää mm. Lsa- ja SecurityProviders-avaimet).
+    # RESTORE.ps1 palauttaa arvon suoraan (kohta 2b): vanha arvo takaisin tai uusi pois.
+    param([string]$Path, [string]$Name, [bool]$Existed, $Value, [string]$Type = 'DWord')
+    foreach ($vr in $script:ValueRestore) {
+        if ($vr.Path -eq $Path -and $vr.Name -eq $Name) { return }
+    }
+    $script:ValueRestore.Add([pscustomobject]@{ Path = $Path; Name = $Name; Existed = $Existed; Value = $Value; Type = $Type }) | Out-Null
+}
 function Set-Reg {
     param(
         [Parameter(Mandatory)][string]$Path,
@@ -279,7 +363,8 @@ function Set-Reg {
         [AllowNull()][object]$Value = $null,
         [ValidateSet('DWord','QWord','String','ExpandString','MultiString')][string]$Type = 'DWord',
         [string]$Why = '',
-        [switch]$Remove
+        [switch]$Remove,
+        [switch]$BackupValueOnly
     )
 
     $cur = Get-RegRaw -Path $Path -Name $Name
@@ -313,7 +398,11 @@ function Set-Reg {
 
     if ($Remove) {
         if (-not $has) { Write-Log "   [OK - VALMIS] $Name (ei poistettavaa)" -Color DarkGray; return }
-        Backup-RegKey -Path $Path -Tag $Name
+        if ($BackupValueOnly) {
+            Add-ValueRestore -Path $Path -Name $Name -Existed $true -Value $cur.Value -Type $Type
+        } else {
+            Backup-RegKey -Path $Path -Tag $Name
+        }
         try {
             Remove-ItemProperty -LiteralPath $Path -Name $Name -Force -ErrorAction Stop
             for ($i = $script:NewValues.Count - 1; $i -ge 0; $i--) {
@@ -335,7 +424,11 @@ function Set-Reg {
     }
 
     Ensure-RegKey -Path $Path
-    Backup-RegKey -Path $Path -Tag $Name
+    if ($BackupValueOnly) {
+        Add-ValueRestore -Path $Path -Name $Name -Existed $has -Value $(if ($has) { $cur.Value } else { $null }) -Type $Type
+    } else {
+        Backup-RegKey -Path $Path -Tag $Name
+    }
 
     $old = if ($has) { Format-SafeValue $cur.Value } else { '(puuttui)' }
     try {
@@ -387,42 +480,71 @@ function Set-ServiceStart {
     }
 }
 
-# --- VIRRANHALLINTA: kieliriippumaton lukija powercfg:lle ---------------------------------
-# powercfg:n tuloste on Windowsin kielellä. Siksi otsikoita ei lueta: haetaan asetuksen GUID,
-# otetaan sen jälkeinen lohko seuraavaan GUID-riviin asti ja poimitaan kaksi viimeistä
-# 0x-arvoa (AC ensin, DC toiseksi).
-$script:PwrDump = @{}
-
-function Get-PowerCfgValue {
-    param([Parameter(Mandatory)][string]$Scheme, [Parameter(Mandatory)][string]$Sub, [Parameter(Mandatory)][string]$Setting)
-    if ($null -eq $script:PwrDump) { $script:PwrDump = @{} }
-    $cacheKey = "$Scheme|$Sub"
-    if (-not $script:PwrDump.ContainsKey($cacheKey)) {
-        $script:PwrDump[$cacheKey] = ((& powercfg /query $Scheme $Sub 2>$null) -join "`n")
+# --- Windows Graphics -asetukset (DirectXUserGlobalSettings, GpuPreference) ------------------
+# Windows 11 tallentaa "Optimizations for windowed games" -kytkimen ja pelien GPU-valinnat
+# avain-arvo -pareina (esim. "AutoHDREnable=0;SwapEffectUpgradeEnable=1;"). Tämä yhdistää
+# yhden parin ja säilyttää muut ennallaan.
+function Merge-KeyValueString {
+    param([string]$Current, [Parameter(Mandatory)][string]$Key, [Parameter(Mandatory)][string]$Value)
+    $pairs = New-Object System.Collections.Generic.List[string]
+    $found = $false
+    if ($Current) {
+        foreach ($part in ($Current -split ';')) {
+            if ($part.Trim().Length -eq 0) { continue }
+            $kv = $part -split '=', 2
+            if ($kv.Count -eq 2 -and $kv[0].Trim() -eq $Key) {
+                $pairs.Add("$Key=$Value") | Out-Null
+                $found = $true
+            } else {
+                $pairs.Add($part.Trim()) | Out-Null
+            }
+        }
     }
-    $full = $script:PwrDump[$cacheKey]
-    if (-not $full) { return [pscustomobject]@{ AC = $null; DC = $null } }
-
-    $i = $full.IndexOf($Setting, [System.StringComparison]::OrdinalIgnoreCase)
-    if ($i -lt 0) { return [pscustomobject]@{ AC = $null; DC = $null } }
-
-    $rest = $full.Substring($i + $Setting.Length)
-    $next = [regex]::Match($rest, '(?im)^\s*[^\r\n]*?[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}')
-    if ($next.Success) { $rest = $rest.Substring(0, $next.Index) }
-
-    $hex = @([regex]::Matches($rest, '0x([0-9a-fA-F]{1,8})') | ForEach-Object { $_.Groups[1].Value })
-    if ($hex.Count -lt 2) { return [pscustomobject]@{ AC = $null; DC = $null } }
-    return [pscustomobject]@{
-        AC = [Convert]::ToInt64($hex[-2], 16)
-        DC = [Convert]::ToInt64($hex[-1], 16)
-    }
+    if (-not $found) { $pairs.Add("$Key=$Value") | Out-Null }
+    $result = ($pairs -join ';')
+    if ($result.Length -gt 0) { $result += ';' }
+    return $result
 }
 
-function Clear-PowerCfgCache {
-    param([string]$Scheme, [string]$Sub)
-    if ($null -eq $script:PwrDump) { $script:PwrDump = @{}; return }
-    if ($Scheme -and $Sub) { [void]$script:PwrDump.Remove("$Scheme|$Sub") }
-    else { $script:PwrDump.Clear() }
+function Set-DxPreferencePair {
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string]$Key,
+        [Parameter(Mandatory)][string]$Value,
+        [string]$Why = ''
+    )
+    $dxPath = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
+    $cur = Get-RegRaw -Path $dxPath -Name $Name
+    $oldStr = if ($cur -and $cur.Exists) { [string]$cur.Value } else { '' }
+    $newStr = Merge-KeyValueString -Current $oldStr -Key $Key -Value $Value
+    if ($cur -and $cur.Exists -and $cur.Kind -eq [Microsoft.Win32.RegistryValueKind]::String -and $oldStr -eq $newStr) {
+        Write-Log ("   [OK - VALMIS] {0}: {1}={2}" -f $Name, $Key, $Value) -Color DarkGray
+        return
+    }
+    Set-Reg -Path $dxPath -Name $Name -Value $newStr -Type String -Why $Why
+}
+
+# --- VIRRANHALLINTA: luku ja kirjoitus rekisterin kautta -------------------------------------
+# powercfg:n oma tuloste on kielletty ja piilottaa piilotetut asetukset (PERFBOOSTMODE, PERFEPP,
+# PERFBOOSTPOL, CPMINCORES). Arvot luetaan siksi suoraan rekisteristä:
+#   HKLM\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\<suunnitelma>\<alaryhmä>\<asetus>
+#   -> ACSettingIndex / DCSettingIndex. Jos arvoa ei ole käyttäjän avaimessa, Windows käyttää
+#   PowerSettings\...\DefaultPowerSchemeValues\<suunnitelma> -oletusta.
+function Get-PowerCfgValue {
+    param([Parameter(Mandatory)][string]$Scheme, [Parameter(Mandatory)][string]$Sub, [Parameter(Mandatory)][string]$Setting)
+    $uKey = "$($script:PowerSchemesReg)\$Scheme\$Sub\$Setting"
+    $acRaw = Get-RegRaw -Path $uKey -Name 'ACSettingIndex'
+    $dcRaw = Get-RegRaw -Path $uKey -Name 'DCSettingIndex'
+    if (-not ($acRaw -and $acRaw.Exists) -or -not ($dcRaw -and $dcRaw.Exists)) {
+        $dKey = "$($script:PowerDefReg)\$Sub\$Setting\DefaultPowerSchemeValues\$Scheme"
+        if (-not ($acRaw -and $acRaw.Exists)) { $acRaw = Get-RegRaw -Path $dKey -Name 'ACSettingIndex' }
+        if (-not ($dcRaw -and $dcRaw.Exists)) { $dcRaw = Get-RegRaw -Path $dKey -Name 'DCSettingIndex' }
+    }
+    $acVal = $null
+    $dcVal = $null
+    if ($acRaw -and $acRaw.Exists) { $acVal = [int64][int]$acRaw.Value }
+    if ($dcRaw -and $dcRaw.Exists) { $dcVal = [int64][int]$dcRaw.Value }
+    return [pscustomobject]@{ AC = $acVal; DC = $dcVal }
 }
 
 function Set-PowerCfgValue {
@@ -438,34 +560,111 @@ function Set-PowerCfgValue {
     if (-not $Label) { $Label = $Setting }
 
     if ($AuditOnly) {
-        Write-Log ("   [TULISI   ] {0}: AC={1}, DC={2}   ({3})" -f $Label, $AC, $DC, $Why) -Color DarkGray
+        Write-Log (("   [TULISI   ] {0}: AC={1}, DC={2}   ({3})" -f $Label, $AC, $DC, $Why)) -Color DarkGray
         return
     }
 
     $now = Get-PowerCfgValue -Scheme $Scheme -Sub $Sub -Setting $Setting
     if ($null -ne $now.AC -and $now.AC -eq $AC -and $null -ne $now.DC -and $now.DC -eq $DC) {
-        Write-Log ("   [OK - VALMIS] {0}: AC={1}, DC={2}" -f $Label, $AC, $DC) -Color DarkGray
+        Write-Log (("   [OK - VALMIS] {0}: AC={1}, DC={2}" -f $Label, $AC, $DC)) -Color DarkGray
         return
     }
+    $oldAcTxt = if ($null -ne $now.AC) { [string]$now.AC } else { '?' }
+    $oldDcTxt = if ($null -ne $now.DC) { [string]$now.DC } else { '?' }
 
     & powercfg /setacvalueindex $Scheme $Sub $Setting $AC 2>$null | Out-Null
     $ecA = $LASTEXITCODE
     & powercfg /setdcvalueindex $Scheme $Sub $Setting $DC 2>$null | Out-Null
     $ecD = $LASTEXITCODE
 
-    Clear-PowerCfgCache -Scheme $Scheme -Sub $Sub
     $after = Get-PowerCfgValue -Scheme $Scheme -Sub $Sub -Setting $Setting
-    if ($null -eq $after.AC -or $null -eq $after.DC) {
-        $script:Unsupported++
-        Write-Log ("   [EI TUETA ] {0} (asetus puuttuu tästä suunnitelmasta tai ei ole luettavissa)" -f $Label) -Color Yellow
-    } elseif ($after.AC -eq $AC -and $after.DC -eq $DC) {
+    $newAcTxt = if ($null -ne $after.AC) { [string]$after.AC } else { '?' }
+    $newDcTxt = if ($null -ne $after.DC) { [string]$after.DC } else { '?' }
+    if ($after.AC -eq $AC -and $after.DC -eq $DC) {
         $script:Changed++
-        Write-Log ("   [PÄIVITETTY] {0}: AC={1}, DC={2}   ({3})" -f $Label, $AC, $DC, $Why) -Color Green
+        Write-Log (("   [PÄIVITETTY] {0}: AC {1}->{2}, DC {3}->{4}   ({5})" -f $Label, $oldAcTxt, $AC, $oldDcTxt, $DC, $Why)) -Color Green
+    } elseif ($ecA -ne 0 -and $ecD -ne 0 -and $null -eq $after.AC -and $null -eq $after.DC) {
+        $script:Unsupported++
+        Write-Log (("   [EI TUETA ] {0} (asetus ei ole tässä suunnitelmassa)" -f $Label)) -Color Yellow
     } else {
         $script:Failed++
-        Write-Log ("   [EI ONNISTU] {0}: pyydetty AC={1}/DC={2}, luettu AC={3}/DC={4} (powercfg 0x{5:X}/0x{6:X})" -f `
-            $Label, $AC, $DC, $after.AC, $after.DC, $ecA, $ecD) -Color Red
+        Write-Log (("   [EI ONNISTU] {0}: pyydetty AC={1}/DC={2}, luettu AC={3}/DC={4} (powercfg 0x{5:X}/0x{6:X})" -f $Label, $AC, $DC, $newAcTxt, $newDcTxt, $ecA, $ecD)) -Color Red
     }
+}
+
+# Best performance -tehotilan (overlay) AC-arvon kirjoitus. Overlay on oma piilotettu
+# "suunnitelmansa" (GUID), jonka arvot ohittavat perussuunnitelman, jos ne on asetettu.
+# Palautus: 1 = oli jo oikein, 2 = muutettiin ja varmistettiin, 0 = ei onnistunut.
+function Set-PowerOverlayAcValue {
+    param(
+        [Parameter(Mandatory)][string]$Overlay,
+        [Parameter(Mandatory)][string]$Sub,
+        [Parameter(Mandatory)][string]$Setting,
+        [Parameter(Mandatory)][int]$Value
+    )
+    $now = Get-PowerCfgValue -Scheme $Overlay -Sub $Sub -Setting $Setting
+    if ($null -ne $now.AC -and $now.AC -eq $Value) { return 1 }
+    & powercfg /setacvalueindex $Overlay $Sub $Setting $Value 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        # Varakirjoitus dokumentoidulla aliaksella (sama overlay).
+        & powercfg /setacvalueindex 'OVERLAY_SCHEME_MAX' $Sub $Setting $Value 2>$null | Out-Null
+    }
+    $after = Get-PowerCfgValue -Scheme $Overlay -Sub $Sub -Setting $Setting
+    if ($null -ne $after.AC -and $after.AC -eq $Value) { return 2 }
+    return 0
+}
+
+function Test-ModernStandby {
+    $lines = @()
+    try {
+        $rawOut = @(& powercfg /a 2>$null)
+        foreach ($rl in $rawOut) { $lines += @(([string]$rl) -split "`r?`n") }
+    } catch { $lines = @() }
+    # powercfg /a tulostaa kaksi kappaletta: ensin KÄYTETTÄVISSÄ olevat lepotilat, sitten
+    # EI KÄYTETTÄVISSÄ olevat. Otsikot ovat paikallistettuja (suomeksi/englanniksi), joten
+    # luetaan rakenne: tyhjä rivi erottaa kappaleet. S0 Low Power Idle on Modern Standby
+    # vain, jos se on ENSIMMÄISESSÄ kappaleessa. (S3-koneilla S0 näkyy usein toisessa
+    # kappaleessa syy-rivin kanssa - sitä ei saa laskea Modern Standbyksi.)
+    $blocks = New-Object System.Collections.Generic.List[object]
+    $cur = New-Object System.Collections.Generic.List[string]
+    foreach ($l in $lines) {
+        $ln = [string]$l
+        if ($ln.Trim().Length -eq 0) {
+            if ($cur.Count -gt 0) { $blocks.Add($cur.ToArray()); $cur.Clear() }
+        } else { $cur.Add($ln) }
+    }
+    if ($cur.Count -gt 0) { $blocks.Add($cur.ToArray()) }
+    if ($blocks.Count -ge 1) {
+        foreach ($bl in $blocks[0]) {
+            if ($bl -match '(?i)S0\s+Low\s+Power\s+Idle') { return $true }
+        }
+        return $false
+    }
+    # powercfg /a ei antanut tulosta: varmistus rekisteristä.
+    $cs = Get-RegRaw -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' -Name 'CsEnabled'
+    if ($cs -and $cs.Exists -and [int]$cs.Value -eq 1) { return $true }
+    return $false
+}
+
+function Test-OnAc {
+    # Palauttaa $true, jos kone on verkkovirralla (AC). Ensisijainen lähde on root\WMI:n
+    # BatteryStatus.PowerOnline (tarkka: kertoo suoraan onko laturi kiinni). Varalla
+    # Win32_Battery.BatteryStatus: 1 = purkaa, 4 = matala, 5 = kriittinen -> akulla;
+    # 2 = AC, 3 = täynnä, 6-11 = lataa -> AC. Jos tietoja ei saada, oletus on AC.
+    try {
+        $wmiBat = @(Get-CimInstance -Namespace 'root/WMI' -ClassName 'BatteryStatus' -ErrorAction Stop)
+        if ($wmiBat.Count -gt 0) {
+            return (@($wmiBat | Where-Object { $_.PowerOnline }).Count -gt 0)
+        }
+    } catch { }
+    try {
+        $bats = @(Get-CimInstance -ClassName 'Win32_Battery' -ErrorAction Stop)
+        if ($bats.Count -gt 0) {
+            $discharging = @($bats | Where-Object { $_.BatteryStatus -in @(1, 4, 5) }).Count
+            return ($discharging -eq 0)
+        }
+    } catch { }
+    return $true
 }
 
 # --- WINDOWS 11:N TEHOTILA (Power mode -overlay) ------------------------------------------
@@ -568,10 +767,16 @@ function Build-RestoreScript {
     $r.Add('$ErrorActionPreference = ''Continue''')
     $r.Add('Write-Host ''Palautetaan VictusOpt-asetukset...'' -ForegroundColor Cyan')
     $r.Add('')
-    $r.Add('# 1) Rekisterin varmuuskopiot takaisin')
+    $r.Add('# 1) Rekisterin varmuuskopiot takaisin: ylätason avaimet ENSIN, tarkemmat aliavaimet')
+    $r.Add('#    viimeiseksi. Näin yläavaimen myöhemmin otettu tilannekuva ei peitä tarkempaa')
+    $r.Add('#    aliavainvarmuuskopiota, vaikka aliavainta olisi jo muutettu ennen yläavaimen vientiä.')
     $r.Add('$bk = ''' + ($script:Backup -replace "'", "''") + '''')
     $r.Add('if (Test-Path -LiteralPath $bk) {')
-    $r.Add('    Get-ChildItem -LiteralPath $bk -Filter ''*.reg'' | Sort-Object Name | ForEach-Object { & reg.exe import $_.FullName 2>$null | Out-Null }')
+    $orderedBk = @($script:BackupFiles | Sort-Object @{ Expression = { ([regex]::Matches([string]$_.Path, '\\')).Count }; Ascending = $true }, @{ Expression = { [string]$_.File }; Ascending = $true })
+    foreach ($bf in $orderedBk) {
+        $bfEsc = ([string]$bf.File -replace "'", "''")
+        $r.Add('    & reg.exe import (Join-Path $bk ''' + $bfEsc + ''') 2>$null | Out-Null')
+    }
     $r.Add('}')
 
     if ($script:NewValues.Count -gt 0) {
@@ -581,6 +786,27 @@ function Build-RestoreScript {
             $pEsc = ([string]$nv.Path -replace "'", "''")
             $nEsc = ([string]$nv.Name -replace "'", "''")
             $r.Add('Remove-ItemProperty -LiteralPath ''' + $pEsc + ''' -Name ''' + $nEsc + ''' -ErrorAction SilentlyContinue')
+        }
+    }
+
+    if ($script:ValueRestore.Count -gt 0) {
+        $r.Add('')
+        $r.Add('# 2b) Arvot, joiden varmuuskopio tehtiin arvotasolla (ei koko avainta)')
+        foreach ($vr in $script:ValueRestore) {
+            $vPEsc = ([string]$vr.Path -replace "'", "''")
+            $vNEsc = ([string]$vr.Name -replace "'", "''")
+            if ($vr.Existed) {
+                $vType = [string]$vr.Type
+                if ($vType -in @('DWord', 'QWord')) {
+                    $vLit = [string]([int64]$vr.Value)
+                } else {
+                    $vLit = "'" + ([string]$vr.Value -replace "'", "''") + "'"
+                }
+                $r.Add('Remove-ItemProperty -LiteralPath ''' + $vPEsc + ''' -Name ''' + $vNEsc + ''' -Force -ErrorAction SilentlyContinue')
+                $r.Add('New-ItemProperty -LiteralPath ''' + $vPEsc + ''' -Name ''' + $vNEsc + ''' -Value ' + $vLit + ' -PropertyType ''' + $vType + ''' -Force -ErrorAction SilentlyContinue | Out-Null')
+            } else {
+                $r.Add('Remove-ItemProperty -LiteralPath ''' + $vPEsc + ''' -Name ''' + $vNEsc + ''' -Force -ErrorAction SilentlyContinue')
+            }
         }
     }
 
@@ -638,6 +864,29 @@ function Build-RestoreScript {
         $r.Add('} catch { }')
         $r.Add('Write-Host ''HUOM: Verkkokorttien asetukset palautuvat kunnolla vasta uudelleenkäynnistyksen jälkeen.'' -ForegroundColor Yellow')
     }
+    if ($script:NpuModeChanged -or $script:NpuDevicesEnabled.Count -gt 0) {
+        $r.Add('')
+        $r.Add('# 5e) NPU takaisin oletustilaan')
+        $r.Add('$xrt = Join-Path $env:SystemRoot ''System32\AMD\xrt-smi.exe''')
+        $r.Add('if (Test-Path -LiteralPath $xrt) { & $xrt configure --pmode default 2>$null | Out-Null }')
+        foreach ($npuId in $script:NpuDevicesEnabled) {
+            $npuEsc = ([string]$npuId -replace "'", "''")
+            $r.Add('try { Disable-PnpDevice -InstanceId ''' + $npuEsc + ''' -Confirm:$false -ErrorAction SilentlyContinue | Out-Null } catch { }')
+        }
+    }
+    if ($script:OverlayValueRestore.Count -gt 0) {
+        $r.Add('')
+        $r.Add('# 5f) Best performance -overlayn AC-arvot takaisin (uudet arvot pois, muutetut ennalleen)')
+        foreach ($ovr in $script:OverlayValueRestore) {
+            $ovEsc = ([string]$ovr.Key -replace "'", "''")
+            if ($ovr.Existed) {
+                $r.Add('Remove-ItemProperty -LiteralPath ''' + $ovEsc + ''' -Name ''ACSettingIndex'' -Force -ErrorAction SilentlyContinue')
+                $r.Add('New-ItemProperty -LiteralPath ''' + $ovEsc + ''' -Name ''ACSettingIndex'' -Value ' + [string]([int64]$ovr.OldValue) + ' -PropertyType ''DWord'' -Force -ErrorAction SilentlyContinue | Out-Null')
+            } else {
+                $r.Add('Remove-ItemProperty -LiteralPath ''' + $ovEsc + ''' -Name ''ACSettingIndex'' -Force -ErrorAction SilentlyContinue')
+            }
+        }
+    }
     if ($script:OverlayChanged -and $script:OverlayOldEffective) {
         $r.Add('')
         $r.Add('# 6) Windows 11 -tehotila takaisin (powrprof.dll)')
@@ -661,13 +910,107 @@ function Build-RestoreScript {
     }
     return ($r -join "`r`n")
 }
+
+# --- PROSESSIYHTEENVETO (vain lukee) -------------------------------------------------------
+function Get-ProcessSummary {
+    $procs = @(Get-Process -ErrorAction SilentlyContinue)
+    $total = 0
+    foreach ($p in $procs) {
+        try { $total += [int64]$p.WorkingSet64 } catch { }
+    }
+    $top = @()
+    foreach ($p in @($procs | Sort-Object WorkingSet64 -Descending | Select-Object -First 6)) {
+        try { $top += ("{0} ({1:N0} MB)" -f $p.ProcessName, ($p.WorkingSet64 / 1MB)) } catch { }
+    }
+    return [pscustomobject]@{
+        Count   = $procs.Count
+        TotalMB = [int64][math]::Round($total / 1MB)
+        Top     = ($top -join ', ')
+    }
+}
+
+# --- CPU-BOOSTITESTI: lyhyt kuormitus ja Windowsin oma suorituskykymittari ------------------
+# % Processor Performance = 100 tarkoittaa perusnopeutta; yli 100 tarkoittaa boostia.
+# Ryzen 5 240: perus 4.3 GHz, max boost 5.0 GHz -> n. 116 % maksimistaan. Testi kuormittaa
+# vain 2 säiettä, jotta kevyesti kuormitetut ytimet pääsevät maksimiboostiin (koko 12 säikeen
+# kuorma jäisi 45 W:n tehorajan takia lähelle perusnopeutta ja antaisi väärän varoituksen).
+# Mittari luetaan WMI-luokasta, jonka nimi ei ole kielikohtainen.
+function Invoke-CpuBoostCheck {
+    if ($AuditOnly) { return }
+    $started = $false
+    try {
+        if (-not ('VictusCpuLoad' -as [type])) {
+            Add-Type -Language CSharp -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Threading;
+public static class VictusCpuLoad {
+    private static volatile bool _stop;
+    public static void Start(int threads) {
+        _stop = false;
+        for (int t = 0; t < threads; t++) {
+            Thread th = new Thread(delegate() {
+                double x = 1.1;
+                while (!_stop) {
+                    for (int k = 0; k < 4000; k++) { x = Math.Sqrt(x + k + 1.0); }
+                }
+            });
+            th.IsBackground = true;
+            th.Start();
+        }
+    }
+    public static void Stop() { _stop = true; }
+}
+'@
+        }
+        Write-Log '   CPU-boostitesti: kevyt kuormitus (2 säiettä) ja kellon nousun mittaus...' -Color DarkGray
+        $loadThreads = [Math]::Max(1, [Math]::Min(2, [Environment]::ProcessorCount))
+        [VictusCpuLoad]::Start($loadThreads)
+        $started = $true
+        Start-Sleep -Milliseconds 1200
+        $perf = $null
+        for ($try = 0; $try -lt 3; $try++) {
+            try {
+                $rows = @(Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -ErrorAction Stop | Where-Object { ([string]$_.Name) -notmatch '_Total' })
+                $peak = 0
+                foreach ($r in $rows) {
+                    $v = [int]$r.PercentProcessorPerformance
+                    if ($v -gt $peak) { $peak = $v }
+                }
+                if ($peak -gt 0) { $perf = $peak }
+            } catch { }
+            if ($null -ne $perf -and $perf -ge 112) { break }
+            Start-Sleep -Milliseconds 400
+        }
+        [VictusCpuLoad]::Stop()
+        $started = $false
+        if ($null -ne $perf -and $perf -gt 0) {
+            if ($perf -ge 108) {
+                Write-Log (("   [OK - VALMIS] CPU-boostitesti: suurin ydin {0} % perustasosta -> boost toimii (100 % = perusnopeus 4.3 GHz, n. 116 % = 5.0 GHz)." -f $perf)) -Color Green
+            } elseif ($perf -gt 100) {
+                Write-Log (("   [HUOM] CPU-boostitesti: suurin ydin {0} % perustasosta -> boost toimii vain osittain (tavoite n. 116 % = 5.0 GHz)." -f $perf)) -Color Yellow
+                Write-Log '          Tarkista OMEN Gaming Hub: suorituskykytila Performance, laturi kiinni, lämmöt ja BIOS. Aja skripti uudelleen AC:lla ja käynnistä kone uudelleen.' -Color DarkGray
+            } else {
+                Write-Log (("   [HUOM] CPU-boostitesti: suurin ydin vain {0} % perustasosta -> boost ei näytä toimivan (100 % = perusnopeus 4.3 GHz)." -f $perf)) -Color Yellow
+                Write-Log '          Tarkista OMEN Gaming Hub: suorituskykytila Performance, laturi kiinni, lämmöt ja BIOS. Aja skripti uudelleen AC:lla ja käynnistä kone uudelleen.' -Color DarkGray
+            }
+        } else {
+            Write-Log '   CPU-boostitesti: suorituskykymittaria ei saatu luettua (ohitettu).' -Color DarkGray
+        }
+    } catch {
+        if ($started) { try { [VictusCpuLoad]::Stop() } catch { } }
+        Write-Log ("   CPU-boostitesti ohitettu: {0}" -f $_.Exception.Message) -Color DarkGray
+    }
+}
 # ==========================================================================================
 # 1.  ALOITUS, LOKI, VARMUUSKOPIO JA LAITERAPORTIT (vain lukee)
 # ==========================================================================================
 
 $script:Log             = New-Object System.Collections.Generic.List[string]
 $script:Backups         = New-Object System.Collections.Generic.List[string]
+$script:BackupFiles     = New-Object System.Collections.Generic.List[object]
 $script:NewValues       = New-Object System.Collections.Generic.List[object]
+$script:ValueRestore    = New-Object System.Collections.Generic.List[object]
+$script:OverlayValueRestore = New-Object System.Collections.Generic.List[object]
 $script:BackupIndex     = 0
 $script:Changed         = 0
 $script:Failed          = 0
@@ -681,6 +1024,16 @@ $script:HibernateDisabled = $false
 $script:PagefileChanged = $false
 $script:MemCompChanged = $false
 $script:OneDriveRemoved = $false
+$script:NpuModeChanged   = $false
+$script:NpuDevicesEnabled = New-Object System.Collections.Generic.List[string]
+$script:ModernStandby   = $false
+$script:PlanTemplate    = ''
+$script:LogFile         = $null
+$script:OnAc            = $true
+$script:ManualNotes     = New-Object System.Collections.Generic.List[string]
+$script:ProcStart       = $null
+$script:PowerSchemesReg = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes'
+$script:PowerDefReg     = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerSettings'
 $script:NetAdapterChanges = New-Object System.Collections.Generic.List[object]
 $script:NetPowerChanges   = New-Object System.Collections.Generic.List[object]
 $script:TcpHeuristicsChanged = $false
@@ -720,6 +1073,7 @@ if ($AuditOnly) {
         $acl.SetAccessRuleProtection($true, $false)
         Set-Acl -LiteralPath $script:Backup -AclObject $acl
     } catch { }
+    $script:LogFile = Join-Path $script:Backup 'changes.log'
     Write-Log "Varmuuskopiohakemisto: $($script:Backup)" -Color DarkGray
 }
 
@@ -741,6 +1095,16 @@ if ($os) {
     Write-Log '   KÄYTTÖJÄRJESTELMÄ : ei luettavissa' -Color DarkGray
 }
 
+# --- Odottaako Windows uudelleenkäynnistystä? ---
+try {
+    $rebootPending = (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or
+        (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
+    if ($rebootPending) {
+        Write-Log '   HUOM: Windows odottaa uudelleenkäynnistystä (päivitys kesken). Käynnistä kone ja aja skripti sitten uudelleen.' -Color Yellow
+        $script:ManualNotes.Add('Windows odottaa uudelleenkäynnistystä: käynnistä kone ja aja skripti uudelleen.') | Out-Null
+    }
+} catch { }
+
 # --- Malli ---
 try {
     $cs0 = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
@@ -750,6 +1114,15 @@ try {
         Write-Log '   HUOM: Tämä skripti on tehty HP Victus -kannettavalle (AMD Ryzen + NVIDIA RTX). Yleiset asetukset ovat turvallisia, mutta tarkista silti tulos.' -Color Yellow
     }
 } catch { Write-Log '   LAITE              : ei luettavissa' -Color DarkGray }
+
+# --- Virtatila (AC/DC): root\WMI BatteryStatus.PowerOnline, varalla Win32_Battery ---
+$script:OnAc = Test-OnAc
+if ($script:OnAc) {
+    Write-Log '   VIRTATILA          : verkkovirta (AC)' -Color White
+} else {
+    Write-Log '   VIRTATILA          : akku (DC)' -Color Yellow
+    Write-Log '   VINKKI: aja skripti verkkovirralla, niin Best performance -tehotila, NPU:n performance-tila ja AC-asetukset tulevat käyttöön.' -Color Yellow
+}
 
 # --- Oikea käyttäjä? HKCU-asetukset menevät aina sen tilin rekisteriin, jona skripti ajetaan. ---
 try {
@@ -787,6 +1160,7 @@ try {
         $conf  = if ($m.ConfiguredClockSpeed) { "$($m.ConfiguredClockSpeed) MHz" } else { 'n/k' }
         Write-Log ("                        {0}: {1} GB @ {2} (käytössä {3})" -f $m.DeviceLocator, [math]::Round($m.Capacity / 1GB, 1), $rated, $conf) -Color DarkGray
     }
+    Write-Log '       BIOS: HP Victusissa ei ole XMP/EXPO-asetusta; muisti käy JEDEC-profiililla (DDR5-5600).' -Color DarkGray
     if ($ram.Count -le 1) {
         Write-Log '   ==> VAIN YKSI RAM-MODUULI = SINGLE CHANNEL. Tämä on 8 GB:n koneen pahin pullonkaula.' -Color Yellow
         Write-Log '       Toinen samanlainen 8 GB DDR5 SO-DIMM -> 16 GB ja dual-channel. Voi tuoda +20...40 %' -Color DarkGray
@@ -863,6 +1237,22 @@ try {
     }
 } catch { }
 
+# --- C:-aseman vapaa tila ---
+try {
+    $sysLetter = ([string]$env:SystemDrive).TrimEnd(':')
+    if ($sysLetter) {
+        $ldC = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='" + $sysLetter + ":'") -ErrorAction Stop | Select-Object -First 1
+        if ($ldC -and $ldC.Size) {
+            $freeC = [math]::Round($ldC.FreeSpace / 1GB, 1)
+            Write-Log ("   C: VAPAA TILA      : {0} GB / {1} GB" -f $freeC, [math]::Round($ldC.Size / 1GB, 1)) -Color White
+            if ($freeC -lt 15) {
+                Write-Log '   ==> HUOM: C:-asemalla on alle 15 GB vapaata. Sivutiedosto ja pelit tarvitsevat tilaa; vapauta tilaa.' -Color Yellow
+                $script:ManualNotes.Add('Vapauta C:-asemalta tilaa (alle 15 GB vapaana): sivutiedosto ja pelit tarvitsevat tilaa.') | Out-Null
+            }
+        }
+    }
+} catch { }
+
 # --- Suojaus: Defender, VBS, palvelut ---
 try {
     $mp = Get-MpComputerStatus -ErrorAction Stop
@@ -911,6 +1301,12 @@ try {
     } else {
         Write-Log '   KÄYNNISTYSOHELMAT  : ei rekisterin Run-kohteita.' -Color DarkGray
     }
+} catch { }
+
+# --- Prosessit ja muistinkäyttö (vain luku) ---
+try {
+    $script:ProcStart = Get-ProcessSummary
+    Write-Log ("   PROSESSIT (nyt)    : {0} prosessia, työmuistissa {1} MB. Suurimmat: {2}" -f $script:ProcStart.Count, $script:ProcStart.TotalMB, $script:ProcStart.Top) -Color DarkGray
 } catch { }
 
 # --- Virransuunnitelma, overlay, TRIM, sivutiedosto, bcdedit ---
@@ -1047,14 +1443,25 @@ foreach ($gk in $gpuKeys) {
 }
 if ($foundGpuBad -eq 0) { Write-Log '   GPU-ajurin haitallisia "optimointi"-avaimia ei löytynyt.' -Color DarkGray }
 
-# 3e. Win32PrioritySeparation asetetaan oikeaan arvoon kohdassa 5 (38 = Programs).
+# 3e. AMD:n PPM-ajurin C-tila-estot pois (PLATINUM-skriptin tarkistus). Jos aiempi optimoija
+# on asettanut DisableCstates / DisableCc6 / DisableDfCstates, poistetaan ne.
+$ppmPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\amdppm\Parameters'
+foreach ($cn in @('DisableCstates', 'DisableCc6', 'DisableDfCstates')) {
+    $cur = Get-RegRaw -Path $ppmPath -Name $cn
+    if ($cur -and $cur.Exists) {
+        Set-Reg -Path $ppmPath -Name $cn -Value $null -Type DWord -Remove -Why 'AMD:n C-tilat takaisin käyttöön (aiemman optimoijan jäänne; PLATINUM tarkistaa saman).'
+    }
+}
+
+# 3f. Win32PrioritySeparation asetetaan oikeaan arvoon kohdassa 5 (38 = Programs).
 
 # ==========================================================================================
 # 4.  VIRRANSUUNNITELMA: "HP VICTUS ULTIMATE"
 # ==========================================================================================
 Write-Section '4. VIRRANSUUNNITELMA: HP VICTUS ULTIMATE'
 
-$hpTemplate = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'   # High Performance (toimii myös Home-versiossa)
+$hpTemplate    = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'   # High Performance (ei Modern Standby -koneisiin)
+$balancedGuid  = '381b4222-f694-41f0-9685-ff5bb260df2e'   # Windowsin Balanced
 $subProc    = '54533251-82be-4824-96c1-47b60b740d00'   # Processor
 $subPcie    = '501a4d13-42af-4429-9fd1-a8218c268e20'   # PCI Express
 $subDisk    = '0012ee47-9041-4b5d-9b77-535fba8b1442'   # Hard disk
@@ -1063,12 +1470,31 @@ $subVideo   = '7516b95f-f776-4464-8c53-06167f40cc99'   # Display
 $subSleep   = '238c9fa8-0aad-41ed-83f4-97be242c8f20'   # Sleep
 $subWireless = '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1'  # Wireless Adapter Settings
 
+# HP Victus on yleensä Modern Standby (S0 Low Power Idle) -kannettava. Microsoftin mukaan
+# Modern Standby -koneessa vain Balanced tai siitä johdettu suunnitelma tukee Windows 11:n
+# tehotilaa (Power mode). High Performance -pohjainen suunnitelma voi estää tehotilan ja
+# jättää CPU:n peruskellolle, joten Modern Standby -koneessa käytetään Balanced-pohjaa.
+$script:ModernStandby = Test-ModernStandby
+if ($script:ModernStandby) {
+    $script:PlanTemplate = $balancedGuid
+    Write-Log '   Modern Standby (S0 Low Power Idle): käytetään Balanced-pohjaista suunnitelmaa, jotta Windows 11:n tehotila (Best performance) toimii.' -Color DarkGray
+} else {
+    $script:PlanTemplate = $hpTemplate
+    Write-Log '   Perinteinen virransäästömalli: käytetään High Performance -pohjaista suunnitelmaa.' -Color DarkGray
+}
+
+# Onko kone verkkovirralla? Laskettu kohdassa 1 (Test-OnAc).
+$onAc = $script:OnAc
+
 $scheme = $null
 if ($AuditOnly) {
-    Write-Log ("   [TULISI   ] Luodaan suunnitelma '{0}' (pohja: High Performance) ja aktivoidaan se." -f $script:PlanName) -Color DarkGray
+    Write-Log (("   [TULISI   ] Luodaan suunnitelma '{0}' ({1}-pohjasta) ja aktivoidaan se." -f $script:PlanName, $(if ($script:ModernStandby) { 'Balanced' } else { 'High Performance' }))) -Color DarkGray
     $scheme = 'TULEVA'
 } else {
-    # Onko suunnitelma jo olemassa? (toinen ajo ei luo duplikaatteja)
+    # Varmuuskopio: koko PowerSchemes-avain (suunnitelmat, overlay-arvot) talteen ennen muutoksia.
+    Backup-RegKey -Path $script:PowerSchemesReg -Tag 'PowerSchemes'
+
+    # Onko suunnitelma jo olemassa? (toinen ajo ei luo turhia duplikaatteja)
     $existingGuid = $null
     $listText = ((& powercfg /list 2>$null) -join "`n")
     foreach ($line in ($listText -split "`r?`n")) {
@@ -1077,66 +1503,125 @@ if ($AuditOnly) {
         }
     }
     $planStateFile = Join-Path $script:RootDir 'plan-state.txt'
+    $stateOrig = ''; $stateTemplate = ''
+    if (Test-Path -LiteralPath $planStateFile) {
+        $st = @(Get-Content -LiteralPath $planStateFile -ErrorAction SilentlyContinue)
+        if ($st.Count -ge 1) { $stateOrig = ([string]$st[0]).Trim().ToLower() }
+        if ($st.Count -ge 3) { $stateTemplate = ([string]$st[2]).Trim().ToLower() }
+    }
+    $needRecreate = $false
     if ($existingGuid) {
         $script:PlanGuid = $existingGuid
         $script:PlanCreated = $false
-        # Jos suunnitelma luotiin tällä skriptillä aiemmalla ajolla, muistissa on alkuperäinen
-        # suunnitelma (plan-state.txt). Silloin palautus osaa palata siihen ja poistaa tämän.
-        if (Test-Path -LiteralPath $planStateFile) {
-            $st = @(Get-Content -LiteralPath $planStateFile -ErrorAction SilentlyContinue)
-            $origGuid = ''
-            if ($st.Count -ge 1) { $origGuid = ([string]$st[0]).Trim().ToLower() }
-            if ($origGuid -match '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$' -and $origGuid -ne $existingGuid) {
-                $script:PwrBeforeGuid = $origGuid
-                $script:PlanCreated = $true
-                Write-Log ("   Aiemman ajon tiedot: alkuperäinen suunnitelma {0}. Palautus poistaa tämän suunnitelman." -f $origGuid) -Color DarkGray
-            }
+        # Jos suunnitelma luotiin tällä skriptillä aiemmalla ajolla, plan-state.txt kertoo
+        # alkuperäisen suunnitelman. Silloin palautus osaa palata siihen ja poistaa tämän.
+        if ($stateOrig -match '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$' -and $stateOrig -ne $existingGuid) {
+            $script:PwrBeforeGuid = $stateOrig
+            $script:PlanCreated = $true
         }
-        Write-Log ("   Suunnitelma '{0}' löytyi jo: {1} (käytetään uudelleen)" -f $script:PlanName, $script:PlanGuid) -Color DarkGray
-    } else {
-        $dupOut = ((& powercfg /duplicatescheme $hpTemplate 2>&1) -join "`n")
+        # Vanha suunnitelma väärästä pohjasta (esim. High Performance ennen tätä versiota
+        # Modern Standby -koneessa) -> poistetaan ja luodaan uusi oikeasta pohjasta.
+        if ($script:PlanCreated -and $stateTemplate -ne $script:PlanTemplate) {
+            if ($stateTemplate -or $script:ModernStandby) { $needRecreate = $true }
+        } elseif (-not $script:PlanCreated -and $script:ModernStandby) {
+            # Modern Standby -koneessa samanniminen suunnitelma ilman tilatietoa voi olla
+            # vanha High Performance -pohjainen: varmistetaan oikea pohja tekemällä uusi.
+            $needRecreate = $true
+        }
+        if ($needRecreate) {
+            $backGuid = $balancedGuid
+            if ($script:PwrBeforeGuid -match '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$' -and $script:PwrBeforeGuid -ne $existingGuid) { $backGuid = $script:PwrBeforeGuid }
+            & powercfg /setactive $backGuid 2>$null | Out-Null
+            Start-Sleep -Milliseconds 150
+            $chkActive = ((& powercfg /getactivescheme 2>$null) -join ' ')
+            if ($chkActive -match [regex]::Escape($existingGuid)) { & powercfg /setactive $balancedGuid 2>$null | Out-Null }
+            & powercfg /delete $existingGuid 2>$null | Out-Null
+            if ($script:PwrBeforeGuid -eq $existingGuid) { $script:PwrBeforeGuid = $balancedGuid }
+            Write-Log ("   Vanha '{0}' ({1}) poistettiin: se oli tehty väärästä pohjasta. Luodaan uusi." -f $script:PlanName, $existingGuid) -Color Yellow
+            $existingGuid = $null
+            $script:PlanGuid = $null
+            $script:PlanCreated = $false
+        } else {
+            if ($script:PlanCreated) {
+                # Päivitetään tilatiedosto (myös vanha 2 rivin muoto -> 3 riviä).
+                try { Set-Content -LiteralPath $planStateFile -Value @($script:PwrBeforeGuid, $script:PlanGuid, $script:PlanTemplate) -Encoding ASCII -ErrorAction Stop } catch { }
+                Write-Log ("   Aiemman ajon tiedot: alkuperäinen suunnitelma {0}. Palautus poistaa tämän suunnitelman." -f $script:PwrBeforeGuid) -Color DarkGray
+            }
+            Write-Log ("   Suunnitelma '{0}' löytyi jo: {1} (käytetään uudelleen)" -f $script:PlanName, $script:PlanGuid) -Color DarkGray
+        }
+    }
+    if (-not $existingGuid) {
+        $dupOut = ((& powercfg /duplicatescheme $script:PlanTemplate 2>&1) -join "`n")
         if ($dupOut -match '([0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})') {
             $script:PlanGuid = $Matches[1].ToLower()
             $script:PlanCreated = $true
             & powercfg /changename $script:PlanGuid $script:PlanName 'HP Victus: AC = peli ja suorituskyky, akku = viileä ja säästeliäs' 2>$null | Out-Null
             try {
-                Set-Content -LiteralPath $planStateFile -Value @($script:PwrBeforeGuid, $script:PlanGuid) -Encoding ASCII -ErrorAction Stop
+                Set-Content -LiteralPath $planStateFile -Value @($script:PwrBeforeGuid, $script:PlanGuid, $script:PlanTemplate) -Encoding ASCII -ErrorAction Stop
             } catch { }
             Write-Log ("   [PÄIVITETTY] Uusi virransuunnitelma luotu: {0}" -f $script:PlanGuid) -Color Green
             $script:Changed++
         } else {
-            $script:Failed++
-            Write-Log ("   [EI ONNISTU] Virransuunnitelman luonti: {0}" -f $dupOut) -Color Red
+            Write-Log ("   [HUOM] Virransuunnitelman luonti ei onnistunut ({0}). Asetukset tehdään nykyiseen suunnitelmaan; PowerSchemes-varmuuskopio palauttaa sen." -f $dupOut.Trim()) -Color Yellow
         }
     }
+
+    # Aktivointi. Jos oma suunnitelma ei aktivoidu, palataan edelliseen suunnitelmaan ja
+    # tehdään asetukset siihen - näin optimointi ei jää tekemättä.
     if ($script:PlanGuid) {
         & powercfg /setactive $script:PlanGuid 2>$null | Out-Null
-        $actNow = ((& powercfg /getactivescheme 2>$null) -join ' ')
-        if ($actNow -match [regex]::Escape($script:PlanGuid)) {
+        Start-Sleep -Milliseconds 200
+        $activeNow = ((& powercfg /getactivescheme 2>$null) -join ' ')
+        if ($activeNow -match [regex]::Escape($script:PlanGuid)) {
             Write-Log ("   [OK - VALMIS] Aktiivinen virransuunnitelma: {0}" -f $script:PlanName) -Color Green
+            $scheme = $script:PlanGuid
         } else {
-            $script:Failed++
-            Write-Log ("   [EI ONNISTU] Suunnitelman aktivointi (aktiivinen: {0})" -f $actNow) -Color Red
+            Write-Log ("   [HUOM] Oman suunnitelman aktivointi ei onnistunut (aktiivinen: {0})." -f $activeNow.Trim()) -Color Yellow
+            if ($script:PlanCreated) { & powercfg /delete $script:PlanGuid 2>$null | Out-Null; $script:PlanCreated = $false }
+            $script:PlanGuid = $null
         }
-        $scheme = $script:PlanGuid
+    }
+    if (-not $scheme) {
+        $fallbackGuid = $script:PwrBeforeGuid
+        if ($fallbackGuid -notmatch '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$') { $fallbackGuid = $balancedGuid }
+        & powercfg /setactive $fallbackGuid 2>$null | Out-Null
+        Start-Sleep -Milliseconds 150
+        $activeNow = ((& powercfg /getactivescheme 2>$null) -join ' ')
+        if ($activeNow -match '([0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})') { $scheme = $Matches[1].ToLower() }
+        if (-not $scheme) { $scheme = $fallbackGuid }
+        Write-Log ("   [HUOM] Asetukset tehdään nykyiseen suunnitelmaan {0} (ei uutta omaa suunnitelmaa)." -f $scheme) -Color Yellow
     }
 }
 
 if ($AuditOnly -or $scheme) {
     Write-Log '   AC = verkkovirta (peli/suorituskyky) | DC = akku (viileä ja säästeliäs)' -Color White
+    Write-Log '   AC: boost on aina käytettävissä (Aggressive, boost-politiikka 100 %, EPP 0 %). Minimi 80 % pitää kellot korkealla; core parking -minimi 10 % = kaikkia ytimiä ei pakoteta hereille, joten kone pysyy viileämpänä ja boost kestää pidempään. Akulla minimi 5 %.' -Color DarkGray
+    Write-Log '   HUOM: Windows tuntee vain 0-100 %:n prosenttiasetukset; "150 %" ei ole asetus vaan boost-kello yli perusnopeuden (4.3 -> 5.0 GHz = n. 116 %).' -Color DarkGray
 
-    # Prosessori: 5 % minimi riittää lepoon; kuormassa kello nousee itsestään.
+    # Prosessori: AC-minimi 80 % (käyttäjän toive): kellot pysyvät korkealla ja boost
+    # lähtee heti, kun kuormaa tulee. Akulla minimi 5 % (viileä lepo).
     # PERFBOOSTMODE: 2 = Aggressive (AC), 4 = Efficient Aggressive (DC).
-    # CPMINCORES: 100 = kaikki 6 ydintä hereillä AC:lla, 10 = ytimiä parkkiin akulla.
-    # PERFEPP jätetään AMD:n PPM-ajurin huoleksi (0 lisäisi idle-lämpöä).
-    Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '893dee8e-2bef-41e0-89c6-b55d0929964c' -AC 5 -DC 5 `
-        -Label 'Prosessorin vähimmäistila' -Why '5 %: viileä lepo, täysi boost kuormassa. Ei 100 %:a (turha lämpö).'
+    # PERFBOOSTPOL = 100 %: kuinka paljon kelloa saa nostaa yli perusnopeuden (AC).
+    # PERFEPP = 0 %: energiatehokkuuspyyntö minimiin -> korkeimmat kellot (AC). Tämä oli
+    # puuttuva pala: pelkkä boost-tila ei riitä, jos EPP/boost-politiikka jarruttavat.
+    # CPMINCORES: 10 % = vähintään n. 1 ydin hereillä, muut saavat parkkiintua. EI 100 %:
+    # kaikkia ytimiä ei pakoteta hereille -> kone pysyy viileämpänä ja boost kestää pidempään.
+    Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '893dee8e-2bef-41e0-89c6-b55d0929964c' -AC 80 -DC 5 `
+        -Label 'Prosessorin vähimmäistila' -Why 'AC: 80 % (kellot korkealla, boost heti; hieman korkeampi idle-kulutus), akku: 5 % (viileä lepo).'
     Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting 'bc5038f7-23e0-4960-96da-33abaf5935ec' -AC 100 -DC 100 `
         -Label 'Prosessorin enimmäistila' -Why '100 %: molemmilla, jotta suorituskykyä ei rajoiteta.'
     Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting 'be337238-0d82-4146-a960-4f3749d470c7' -AC 2 -DC 4 `
         -Label 'Boost-tila (PERFBOOSTMODE)' -Why 'AC: Aggressive (2), akku: Efficient Aggressive (4).'
-    Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '0cc5b647-c1df-4637-891a-dec35c318583' -AC 100 -DC 10 `
-        -Label 'Core parking -minimiydinmäärä' -Why 'AC: kaikki 6 ydintä/12 säiettä hereillä (ei parkkiviivettä), akku: 10 %.'
+    Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '45bcc044-d885-43e2-8605-ee0ec6e96b59' -AC 100 -DC 60 `
+        -Label 'Boost-politiikka (PERFBOOSTPOL, %)' -Why 'AC: 100 % (max boost), akku: 60 % (viileä).'
+    Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '36687f9e-e3a5-4dbf-b1dc-15eb381c6863' -AC 0 -DC 50 `
+        -Label 'Energiatehokkuuspyyntö (PERFEPP, %)' -Why 'AC: 0 % = suorituskyky edellä, akku: 50 % = tasapaino.'
+    Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '75b0ae3f-bce0-45a7-8c89-c9611c25e100' -AC 0 -DC 0 `
+        -Label 'Enimmäistaajuus (PROCFREQMAX)' -Why '0 = ei taajuuskattoa (Windowsin oletus).'
+    Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '5d76a2ca-e8c0-402f-a133-2158492d58ad' -AC 0 -DC 0 `
+        -Label 'Prosessorin lepotila (IDLEDISABLE)' -Why '0 = C-tilat käytössä (viileä lepo, ei estä boostia; PLATINUM käyttää samaa).'
+    Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '0cc5b647-c1df-4637-891a-dec35c318583' -AC 10 -DC 10 `
+        -Label 'Core parking -minimiydinmäärä' -Why 'AC ja akku: 10 % = vähintään n. 1 ydin hereillä, muut saavat parkkiintua. Kaikkia ytimiä EI pakoteta päälle -> viileämpi kone ja boost kestää pidempään.'
     Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '94d3a615-a899-4ac5-ae2b-e4d8f634367f' -AC 1 -DC 0 `
         -Label 'Jäähdytyskäytäntö' -Why 'AC: Active (tuuletin ensin, ei throttlaa), akku: Passive (hiljainen).'
 
@@ -1155,6 +1640,41 @@ if ($AuditOnly -or $scheme) {
 
     if (-not $AuditOnly -and $scheme) {
         & powercfg /setactive $scheme 2>$null | Out-Null
+        Start-Sleep -Milliseconds 150
+        # Tarkistus: luetaan todelliset arvot takaisin rekisteristä (myös piilotetut asetukset).
+        $chkMin   = Get-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '893dee8e-2bef-41e0-89c6-b55d0929964c'
+        $chkBoost = Get-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting 'be337238-0d82-4146-a960-4f3749d470c7'
+        $chkMax   = Get-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting 'bc5038f7-23e0-4960-96da-33abaf5935ec'
+        $chkPol   = Get-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '45bcc044-d885-43e2-8605-ee0ec6e96b59'
+        $chkEpp   = Get-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '36687f9e-e3a5-4dbf-b1dc-15eb381c6863'
+        $chkCp    = Get-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '0cc5b647-c1df-4637-891a-dec35c318583'
+        $tMinAc   = if ($null -ne $chkMin.AC) { [string]$chkMin.AC } else { '?' }
+        $tMinDc   = if ($null -ne $chkMin.DC) { [string]$chkMin.DC } else { '?' }
+        $tBoostAc = if ($null -ne $chkBoost.AC) { [string]$chkBoost.AC } else { '?' }
+        $tBoostDc = if ($null -ne $chkBoost.DC) { [string]$chkBoost.DC } else { '?' }
+        $tMaxAc   = if ($null -ne $chkMax.AC) { [string]$chkMax.AC } else { '?' }
+        $tMaxDc   = if ($null -ne $chkMax.DC) { [string]$chkMax.DC } else { '?' }
+        $tPolAc   = if ($null -ne $chkPol.AC) { [string]$chkPol.AC } else { '?' }
+        $tPolDc   = if ($null -ne $chkPol.DC) { [string]$chkPol.DC } else { '?' }
+        $tEppAc   = if ($null -ne $chkEpp.AC) { [string]$chkEpp.AC } else { '?' }
+        $tEppDc   = if ($null -ne $chkEpp.DC) { [string]$chkEpp.DC } else { '?' }
+        $tCpAc    = if ($null -ne $chkCp.AC) { [string]$chkCp.AC } else { '?' }
+        $tCpDc    = if ($null -ne $chkCp.DC) { [string]$chkCp.DC } else { '?' }
+        Write-Log ("   TARKISTUS: suunnitelma={0} | Min-tila AC={1}/DC={2} % | Boost-tila AC={3}/DC={4} | Boost-politiikka AC={5}/DC={6} % | EPP AC={7}/DC={8} % | Max-tila AC={9}/DC={10} % | Core parking AC={11}/DC={12} %" -f `
+            $scheme, $tMinAc, $tMinDc, $tBoostAc, $tBoostDc, $tPolAc, $tPolDc, $tEppAc, $tEppDc, $tMaxAc, $tMaxDc, $tCpAc, $tCpDc) -Color White
+        $boostWarn = @()
+        if ($null -eq $chkMin.AC -or $null -eq $chkBoost.AC -or $null -eq $chkMax.AC -or $null -eq $chkPol.AC -or $null -eq $chkEpp.AC) { $boostWarn += "Prosessori- ja boost-asetuksia ei saatu luettua takaisin" }
+        if ($null -ne $chkMin.AC -and $chkMin.AC -ne 80) { $boostWarn += "Prosessorin vähimmäistila AC ei ole 80 %" }
+        if ($null -ne $chkBoost.AC -and $chkBoost.AC -ne 2) { $boostWarn += "Boost-tila AC ei ole 2 (Aggressive)" }
+        if ($null -ne $chkMax.AC -and $chkMax.AC -lt 100) { $boostWarn += "Prosessorin enimmäistila AC ei ole 100 %" }
+        if ($null -ne $chkPol.AC -and $chkPol.AC -lt 95) { $boostWarn += "Boost-politiikka AC ei ole 100 %" }
+        if ($null -ne $chkEpp.AC -and $chkEpp.AC -gt 20) { $boostWarn += "EPP AC on yli 20 %" }
+        if ($null -ne $chkCp.AC -and $chkCp.AC -ge 100) { $boostWarn += "Core parking AC on 100 % (kaikki ytimet pakotettu hereille)" }
+        if ($boostWarn.Count -gt 0) {
+            Write-Log ("   ==> HUOM: " + ($boostWarn -join '; ') + ". Aja skripti uudelleen verkkovirralla tai tarkista OMEN Gaming Hubin suorituskykytila.") -Color Yellow
+        } else {
+            Write-Log '   [OK - VALMIS] CPU:n boost-asetukset ovat voimassa (AC: min 80 %, max 100 %, Aggressive, boost-politiikka 100 %, EPP 0 %, core parking -minimi 10 %).' -Color Green
+        }
     }
 }
 
@@ -1163,11 +1683,55 @@ if ($AuditOnly -or $scheme) {
 # muuteta: koneen oma tila (yleensä Balanced) jää akulle ja oma virransuunnitelma hoitaa
 # akun säästöt. Jos skripti ajetaan akulla, overlay ohitetaan ja siitä kerrotaan.
 if ($script:IsWin11) {
-    $onAc = $true
-    try {
-        $bats = @(Get-CimInstance Win32_Battery -ErrorAction Stop)
-        if ($bats.Count -gt 0) { $onAc = (@($bats | Where-Object { $_.BatteryStatus -eq 2 }).Count -gt 0) }
-    } catch { }
+    $onAc = $script:OnAc
+
+    # 4c. Best performance -tehotilan (overlay) AC-arvot. Overlay on oma piilotettu
+    # "suunnitelmansa" (GUID ded574b5-...): jos siellä on arvo, se OHITTAA perussuunnitelman
+    # (Windowsin oletus EPP overlaylle on AC:lla n. 33 %). Siksi samat AC-arvot kirjoitetaan
+    # myös overlayyn, jotta Best performance ei jarruta boostia. Vain AC; DC jätetään Windowsille.
+    $overlayMaxGuid = 'ded574b5-45a0-4f42-8737-46345c09c238'
+    $ovSettings = @(
+        @{ S = '893dee8e-2bef-41e0-89c6-b55d0929964c'; V = 80;  L = 'Vähimmäistila 80 %' }
+        @{ S = 'bc5038f7-23e0-4960-96da-33abaf5935ec'; V = 100; L = 'Enimmäistila 100 %' }
+        @{ S = 'be337238-0d82-4146-a960-4f3749d470c7'; V = 2;   L = 'Boost-tila Aggressive' }
+        @{ S = '45bcc044-d885-43e2-8605-ee0ec6e96b59'; V = 100; L = 'Boost-politiikka 100 %' }
+        @{ S = '36687f9e-e3a5-4dbf-b1dc-15eb381c6863'; V = 0;   L = 'EPP 0 %' }
+        @{ S = '75b0ae3f-bce0-45a7-8c89-c9611c25e100'; V = 0;   L = 'Ei taajuuskattoa' }
+        @{ S = '5d76a2ca-e8c0-402f-a133-2158492d58ad'; V = 0;   L = 'C-tilat käytössä' }
+        @{ S = '0cc5b647-c1df-4637-891a-dec35c318583'; V = 10;  L = 'Core parking -minimi 10 %' }
+        @{ S = '94d3a615-a899-4ac5-ae2b-e4d8f634367f'; V = 1;   L = 'Aktiivinen jäähdytys' }
+    )
+    if ($AuditOnly) {
+        Write-Log '   [TULISI   ] Best performance -tehotilan (overlay) AC-arvot: min 80 %, max 100 %, boost Aggressive, boost-politiikka 100 %, EPP 0 %, ei taajuuskattoa, C-tilat käytössä, core parking -minimi 10 %, aktiivinen jäähdytys.' -Color DarkGray
+    } elseif (-not ($script:Backups -contains $script:PowerSchemesReg)) {
+        Write-Log '   [HUOM] PowerSchemes-varmuuskopio puuttuu: Best performance -overlayn arvoja ei muuteta (perussuunnitelma toimii).' -Color Yellow
+    } else {
+        $ovOk = 0
+        $ovChanged = 0
+        $ovFail = @()
+        foreach ($ovItem in $ovSettings) {
+            # Ennen kirjoitusta: oliko overlayn AC-arvo jo rekisterissä ja mikä se oli?
+            # Uudet arvot poistetaan ja muutetut palautetaan RESTORE.ps1:ssä (kohta 5f).
+            $ovKeyPath = $script:PowerSchemesReg + '\' + $overlayMaxGuid + '\' + $subProc + '\' + $ovItem.S
+            $ovPre = Get-RegRaw -Path $ovKeyPath -Name 'ACSettingIndex'
+            $ovHad = [bool]($ovPre -and $ovPre.Exists)
+            $ovOldVal = if ($ovHad) { $ovPre.Value } else { $null }
+            $rcOv = Set-PowerOverlayAcValue -Overlay $overlayMaxGuid -Sub $subProc -Setting $ovItem.S -Value $ovItem.V
+            if ($rcOv -ge 1) {
+                $ovOk++
+                if ($rcOv -eq 2) {
+                    $ovChanged++
+                    $script:OverlayValueRestore.Add([pscustomobject]@{ Key = $ovKeyPath; Existed = $ovHad; OldValue = $ovOldVal }) | Out-Null
+                }
+            } else { $ovFail += $ovItem.L }
+        }
+        if ($ovChanged -gt 0) { $script:Changed += $ovChanged }
+        if ($ovOk -eq $ovSettings.Count) {
+            Write-Log ("   [OK - VALMIS] Best performance -tehotilan (overlay) AC-arvot: {0}/{1} voimassa (min 80 %, boost Aggressive, boost-politiikka 100 %, EPP 0 %, core parking 10 %)." -f $ovOk, $ovSettings.Count) -Color Green
+        } else {
+            Write-Log ("   [HUOM] Best performance -overlayn AC-arvoista {0}/{1} voimassa. Puuttuvat: {2}. Perussuunnitelman arvot ovat silti voimassa, mutta overlay voi peittää osan niistä; aja skripti AC:lla uudelleen." -f $ovOk, $ovSettings.Count, ($ovFail -join ', ')) -Color Yellow
+        }
+    }
 
     if (-not (Initialize-PowerOverlayApi)) {
         Write-Log '   [OHITETTU ] Tehotila-overlay: powrprof.dll-kutsua ei voitu valmistella.' -Color DarkGray
@@ -1220,6 +1784,99 @@ if ($DisableHibernate) {
             Write-Log '   [HUOM] powercfg /hibernate off ei onnistunut.' -Color Yellow
         }
     }
+}
+
+# ==========================================================================================
+# 4b. NPU (AMD RYZEN AI): LAITE KÄYTTÖÖN JA PERFORMANCE-TILA
+# ==========================================================================================
+Write-Section '4b. NPU (AMD RYZEN AI)'
+
+# Ryzen 5 240 (Hawk Point) NPU on PCI\VEN_1022&DEV_1502, Device Managerissa
+# "NPU Compute Accelerator Device" (luokka ComputeAccelerator). Ajuri tulee Windows Updaten
+# valinnaisista päivityksistä (AMD ComputeAccelerator Driver Update) tai HP:n sivuilta.
+$npuList = @()
+try {
+    $npuList = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object {
+        ([string]$_.Class -eq 'ComputeAccelerator') -or
+        ([string]$_.FriendlyName -match '(?i)\bNPU\b|Neural Processing|Ryzen AI|AI Accelerator') -or
+        ([string]$_.InstanceId -match '(?i)VEN_1022&DEV_(1502|17F0)')
+    })
+} catch { }
+
+if ($npuList.Count -eq 0) {
+    Write-Log '   NPU-laitetta (NPU Compute Accelerator Device) ei löytynyt. Asenna ajuri: Windows Update > Valinnaiset päivitykset > AMD ComputeAccelerator Driver Update, tai HP:n sivuilta koneen mallin mukaan.' -Color Yellow
+} else {
+    foreach ($nd in $npuList) {
+        $npuName = if ($nd.FriendlyName) { [string]$nd.FriendlyName } else { 'NPU' }
+        $npuStat = [string]$nd.Status
+        $npuDrv = ''
+        try {
+            $dv = Get-PnpDeviceProperty -InstanceId $nd.InstanceId -KeyName 'DEVPKEY_Device_DriverVersion' -ErrorAction SilentlyContinue
+            if ($dv -and $dv.Data) { $npuDrv = [string]$dv.Data }
+        } catch { }
+        $drvTxt = if ($npuDrv) { ", ajuri $npuDrv" } else { '' }
+        Write-Log ("   NPU: {0} [{1}{2}]" -f $npuName, $npuStat, $drvTxt) -Color White
+        if ($npuStat -ne 'OK') {
+            $prob = $null
+            try {
+                $pp = Get-PnpDeviceProperty -InstanceId $nd.InstanceId -KeyName 'DEVPKEY_Device_ProblemCode' -ErrorAction SilentlyContinue
+                if ($pp -and $null -ne $pp.Data) { $prob = [int]$pp.Data }
+            } catch { }
+            if ($prob -eq 22) {
+                if ($AuditOnly) {
+                    Write-Log '      [TULISI   ] NPU on poistettu käytöstä -> otetaan käyttöön.' -Color Green
+                } else {
+                    try {
+                        Enable-PnpDevice -InstanceId $nd.InstanceId -Confirm:$false -ErrorAction Stop | Out-Null
+                        $script:NpuDevicesEnabled.Add([string]$nd.InstanceId) | Out-Null
+                        $script:Changed++
+                        Write-Log '      [PÄIVITETTY] NPU otettu käyttöön.' -Color Green
+                    } catch {
+                        Write-Log ("      [HUOM] NPU:n käyttöönotto ei onnistunut: {0}" -f $_.Exception.Message) -Color Yellow
+                    }
+                }
+            } else {
+                $probTxt = if ($null -ne $prob) { [string]$prob } else { '?' }
+                Write-Log ("      [HUOM] NPU ei ole kunnossa (ongelmakoodi {0}). Asenna tai päivitä AMD NPU -ajuri (Windows Update > Valinnaiset päivitykset tai HP)." -f $probTxt) -Color Yellow
+            }
+        }
+    }
+}
+
+# NPU:n tehnytila: xrt-smi (asentuu NPU-ajurin mukana, C:\Windows\System32\AMD\xrt-smi.exe).
+# performance = paras suorituskyky; default = seuraa Windowsin tehotilaa.
+$xrt = Join-Path $env:SystemRoot 'System32\AMD\xrt-smi.exe'
+if (-not (Test-Path -LiteralPath $xrt)) {
+    $xrtCmd = Get-Command 'xrt-smi.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($xrtCmd -and $xrtCmd.Source) { $xrt = [string]$xrtCmd.Source }
+}
+if (Test-Path -LiteralPath $xrt) {
+    if ($AuditOnly) {
+        Write-Log '   [TULISI   ] xrt-smi configure --pmode performance (AC: NPU:n tehnytila)' -Color DarkGray
+    } elseif (-not $onAc) {
+        Write-Log '   NPU:n tehnytila: käytössä akku, ei muuteta. Aja verkkovirralla, jos haluat performance-tilan.' -Color DarkGray
+    } else {
+        try {
+            $xOut = @(& $xrt configure --pmode performance 2>&1 | ForEach-Object { ([string]$_) -replace '[\x00-\x1F]', ' ' })
+            $xCode = $LASTEXITCODE
+            if ($xCode -eq 0) {
+                $script:NpuModeChanged = $true
+                $script:Changed++
+                Write-Log '   [PÄIVITETTY] NPU: xrt-smi performance -tila (AC).' -Color Green
+            } else {
+                $xLast = @($xOut | Where-Object { $_.Trim() } | Select-Object -Last 1) -join ' '
+                Write-Log ("   [HUOM] xrt-smi ei asettanut performance-tilaa (koodi {0}): {1}" -f $xCode, $xLast.Trim()) -Color Yellow
+            }
+        } catch {
+            Write-Log ("   [HUOM] xrt-smi ei onnistunut: {0}" -f $_.Exception.Message) -Color Yellow
+        }
+    }
+} else {
+    Write-Log '   xrt-smi-työkalua ei löytynyt (tulee AMD NPU -ajurin mukana). NPU toimii silti; sen tehnytila seuraa Windowsin tehotilaa (Best performance).' -Color DarkGray
+}
+
+if (-not $AuditOnly -and $scheme -and $onAc) {
+    Invoke-CpuBoostCheck
 }
 
 # ==========================================================================================
@@ -1317,6 +1974,19 @@ Write-Log '   Fullscreen Optimizations pois (globaali asetus). Jos jokin peli ei
 Set-Reg -Path $gfxPath -Name 'HwSchMode' -Value 2 -Type DWord `
     -Why 'Laitteistopohjainen GPU-ajastus (HAGS) päälle. RTX 5050 hyötyy; vaatii uudelleenkäynnistyksen jos oli pois.'
 
+# 6b. Windows Graphics: ikkunallisten pelien optimoinnit (DX10/DX11 -> flip-malli).
+# Sama kytkin kuin Asetukset > Näyttö > Grafiikka > Oletusgrafiikka-asetukset. Muut saman
+# arvon parit (Auto HDR, VRR) säilyvät ennallaan.
+Set-DxPreferencePair -Name 'DirectXUserGlobalSettings' -Key 'SwapEffectUpgradeEnable' -Value '1' `
+    -Why 'Ikkunallisten/borderless-pelien optimoinnit päälle: DX10/DX11 flip-malli, pienempi viive, VRR/Auto HDR mahdollinen.'
+
+if ($script:HasNvidia) {
+    Write-Log '   RTX 5050 (NVIDIA): Windows-puolen optimoinnit: HAGS päällä, ikkunallisten pelien optimoinnit päällä, Game DVR pois, FSO pois, PCIe-ASPM pois AC:lla (kohta 4).' -Color DarkGray
+    Write-Log '   KÄSIN (NVIDIA Control Panel > 3D-asetukset): Virranhallintatila = "Suosi enimmäissuorituskykyä"; Low Latency Mode = On (kilpapelit Ultra). NVIDIA Appista uusin ajuri. OMEN Gaming Hub: GPU-tila Discrete/MUX, jos tarjolla.' -Color DarkGray
+} else {
+    Write-Log '   NVIDIA-näytönohjainta ei tunnistettu: RTX-kohtaiset vinkit ohitettu.' -Color DarkGray
+}
+
 # TdrDelay / TdrDDI / RmGpsPsEnablePerCpuCoreDpc: jätetään koskematta. RTX 5050:lla ei ole
 # GTX 970:n VRAM-loppumisongelmaa, ja TDR-viiveen nosto vain piilottaa oikeat kaatumiset.
 
@@ -1332,6 +2002,12 @@ if ($BoostGameExe -and $BoostGameExe.Count -gt 0) {
         }
         Set-Reg -Path "$ifeo\$leaf\PerfOptions" -Name 'CpuPriorityClass' -Value 3 -Type DWord `
             -Why "Pelin $leaf CPU-prioriteetti High (3). EI Realtime (4) - se jäädyttää koko järjestelmän."
+        if ($exe -match '^[A-Za-z]:\\' -or $exe -match '^\\\\') {
+            Set-DxPreferencePair -Name $exe -Key 'GpuPreference' -Value '2' `
+                -Why "Windows Graphics: $leaf käyttää RTX 5050 -näytönohjainta (GpuPreference=2) hybridikoneessa."
+        } else {
+            Write-Log "   VINKKI: anna -BoostGameExe täydellä polulla (esim. 'C:\Games\...\$leaf'), niin myös RTX 5050 -asetus (GpuPreference=2) asetetaan." -Color DarkGray
+        }
     }
 } else {
     Write-Log '   Pelien .exe-prioriteetteja ei muutettu (Game Mode + Win32PrioritySeparation hoitavat etualan).' -Color DarkGray
@@ -1422,6 +2098,15 @@ Set-Reg -Path $memPath -Name 'ClearPageFileAtShutdown' -Value 0 -Type DWord `
 # NTFS: viimeisen käyttöajan päivitys pois (vähemmän turhia levykirjoituksia taustalla).
 Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'NtfsDisableLastAccessUpdate' -Value 1 -Type DWord `
     -Why 'NTFS ei päivitä tiedostojen viimeistä käyttöaikaa -> vähemmän levykirjoituksia. (Windowsin oletus on jo lähes sama.)'
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'NtfsDisable8dot3NameCreation' -Value 1 -Type DWord `
+    -Why 'Ei 8.3-lyhytnimiä uusille tiedostoille -> vähemmän NTFS-metatietoa ja nopeampi hakemistojen käsittely. Vanhat nimet säilyvät.'
+
+# Prefetch/Superfetch-ajuriasetukset pois: SysMain on jo pois (kohta 12), eikä NVMe-levyllä ja
+# 8 GB RAM:lla prefetch tuo hyötyä. Vähentää turhaa taustalevy-I/O:ta ja muistinkulutusta.
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters' -Name 'EnablePrefetcher' -Value 0 -Type DWord `
+    -Why 'Prefetch pois: turha taustalevy-I/O ja muistin kulutus 8 GB:n koneella (SysMain on jo pois).'
+Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters' -Name 'EnableSuperfetch' -Value 0 -Type DWord `
+    -Why 'Superfetch pois (sama syy; SysMain-palvelu on jo pois päältä).'
 
 # Muistin pakkaus (Memory Compression) ON: 8 GB:llä se vähentää pagefile-kirjoitusta.
 if ($AuditOnly) {
@@ -1440,6 +2125,22 @@ if ($AuditOnly) {
     } catch {
         Write-Log "   [HUOM] Muistin pakkausta ei voitu tarkistaa: $($_.Exception.Message)" -Color DarkGray
     }
+}
+
+# 8 GB RAM: svchost-palveluiden ryhmitys. Windows 10/11 jakaa palvelut omiin svchost-
+# prosesseihin, kun RAM > 3.5 GB. Kun kynnys nostetaan yli RAM:in, palvelut ryhmitetään
+# takaisin harvempiin prosesseihin: prosessimäärä ja muistin kulutus laskevat hieman.
+# HUONO PUOLI: palveluiden virhe-eristys heikkenee (yksi kaatunut svchost voi viedä
+# mukanaan useamman palvelun). Palautuu RESTORE.ps1:llä (oletus 3670016 = 3.5 GB).
+# Vaatii uudelleenkäynnistyksen.
+if ($ramTotalGB -and $ramTotalGB -le 9) {
+    # HUOM: arvo on Control-avaimen juuressa. Koko Control-avainta EI varmuuskopioida
+    # (liian laaja: sisältää mm. Lsa- ja SecurityProviders-avaimet). Siksi -BackupValueOnly:
+    # RESTORE.ps1 palauttaa vain tämän arvon (kohta 2b).
+    Set-Reg -Path 'HKLM:\SYSTEM\CurrentControlSet\Control' -Name 'SvcHostSplitThresholdInKB' -Value 16777216 -Type DWord -BackupValueOnly `
+        -Why '8 GB RAM: svchost-palvelut ryhmitetään harvempiin prosesseihin -> vähemmän prosesseja ja hieman vähemmän muistinkulutusta (vaatii uudelleenkäynnistyksen; heikentää palveluiden eristystä).'
+} else {
+    Write-Log '   SvcHost-ryhmitystä ei muuteta (RAM yli 9 GB tai kokoa ei saatu luettua).' -Color DarkGray
 }
 
 # Sivutiedosto: Windowsin automaattinen hallinta on oikea asetus 8 GB:n koneelle.
@@ -1483,7 +2184,9 @@ if ($AuditOnly) {
     $trimSet = ((& fsutil behavior set DisableDeleteNotify 0 2>&1) -join ' ').Trim()
     $trimQ = ((& fsutil behavior query DisableDeleteNotify 2>&1) -join ' ').Trim()
     if ($trimQ) { Write-Log "   fsutil: $trimQ" -Color DarkGray }
-    if ($trimQ -match 'DisableDeleteNotify\s*=\s*0') {
+    $trimReg = Get-RegRaw -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'DisableDeleteNotify'
+    $trimRegZero = ($trimReg -and $trimReg.Exists -and [int]$trimReg.Value -eq 0)
+    if (($trimQ -match '(?i)DisableDeleteNotify\s*=\s*0') -or ($trimQ -notmatch '=\s*[1-9]' -and $trimRegZero)) {
         Write-Log '   [OK - VALMIS] SSD TRIM on päällä (NTFS).' -Color DarkGray
     } else {
         $script:Failed++
@@ -1587,12 +2290,12 @@ if (-not (Get-Command Get-NetAdapter -ErrorAction SilentlyContinue)) {
                             $nicCount++
                             Write-Log ("      [PÄIVITETTY] {0} ({1}): {2} -> {3}" -f $p.DisplayName, $kw, $curVal, $want) -Color Green
                         } else {
-                            $script:Failed++
-                            Write-Log ("      [EI ONNISTU] {0} ({1}): asetus ei vahvistunut." -f $p.DisplayName, $kw) -Color Red
+                            $script:Unsupported++
+                            Write-Log ("      [EI TUETA ] {0} ({1}): ohjain palautti vanhan arvon (ei tuettu)." -f $p.DisplayName, $kw) -Color Yellow
                         }
                     } catch {
-                        $script:Failed++
-                        Write-Log ("      [EI ONNISTU] {0} ({1}): {2}" -f $p.DisplayName, $kw, $_.Exception.Message) -Color Red
+                        $script:Unsupported++
+                        Write-Log ("      [EI TUETA ] {0} ({1}): ohjain ei salli muutosta: {2}" -f $p.DisplayName, $kw, $_.Exception.Message) -Color Yellow
                     }
                 }
             } catch {
@@ -1626,12 +2329,12 @@ if (-not (Get-Command Get-NetAdapter -ErrorAction SilentlyContinue)) {
                                 $nicCount++
                                 Write-Log '      [PÄIVITETTY] Virransäästö (laite voi sammua): pois' -Color Green
                             } else {
-                                $script:Failed++
-                                Write-Log '      [EI ONNISTU] Virransäästön poisto ei vahvistunut.' -Color Red
+                                $script:Unsupported++
+                                Write-Log '      [EI TUETA ] Virransäästön poisto ei vahvistunut (ohjain ei salli).' -Color Yellow
                             }
                         } catch {
-                            $script:Failed++
-                            Write-Log ("      [EI ONNISTU] Virransäästön poisto: {0}" -f $_.Exception.Message) -Color Red
+                            $script:Unsupported++
+                            Write-Log ("      [EI TUETA ] Virransäästön poisto: {0}" -f $_.Exception.Message) -Color Yellow
                         }
                     }
                 } catch {
@@ -1646,18 +2349,33 @@ if (-not (Get-Command Get-NetAdapter -ErrorAction SilentlyContinue)) {
 }
 
 # ==========================================================================================
-# 9.  HIIRI
+# 9.  HIIRI JA NÄPPÄIMISTÖ
 # ==========================================================================================
-Write-Section '9. HIIRI'
+Write-Section '9. HIIRI JA NÄPPÄIMISTÖ'
 
-# "Enhance pointer precision" pois. Raw input -peleissä tällä ei ole vaikutusta; vanhemmissa
-# peleissä ja työpöydällä hiiri liikkuu lineaarisesti.
+# "Enhance pointer precision" pois (Hiiri > Lisäasetukset). Raw input -peleissä tällä ei ole
+# vaikutusta; vanhemmissa peleissä ja työpöydällä hiiri liikkuu lineaarisesti. Arvot ovat
+# merkkijonoja ("0") ja tulevat voimaan viimeistään uloskirjautumisen/käynnistyksen jälkeen.
 foreach ($kv in @(
     @{ N = 'MouseSpeed';      V = '0'; W = 'Hiiren kiihdytys pois (Enhance pointer precision).' }
     @{ N = 'MouseThreshold1'; V = '0'; W = 'Kiihdytyksen kynnys 1 pois.' }
     @{ N = 'MouseThreshold2'; V = '0'; W = 'Kiihdytyksen kynnys 2 pois.' }
 )) {
     Set-Reg -Path 'HKCU:\Control Panel\Mouse' -Name $kv.N -Value $kv.V -Type String -Why $kv.W
+}
+
+# 9b. Esteettömyyspikakuvakkeet pois: Shift 5x (Sticky Keys), oikea Shift 8 s (Filter Keys)
+# ja Num Lock 5 s (Toggle Keys) eivät avaa ponnahdusikkunaa pelin päälle. Arvot ovat
+# Windowsin oletukset ilman pikakuvakebittiä (Sticky 510->506, Filter 126->122,
+# Toggle 62->58); jos ominaisuus oli itse päällä, sekin sammuu. Ominaisuudet saa takaisin
+# Asetuksista (Esteettömyys > Näppäimistö) tai RESTORE.ps1:llä. Arvot luetaan uudelleen
+# kirjautumisen tai käynnistyksen jälkeen.
+foreach ($ak in @(
+    @{ P = 'HKCU:\Control Panel\Accessibility\StickyKeys'; N = 'Flags'; V = '506'; W = 'Sticky Keys -pikakuvake pois (Shift 5x ei keskeytä peliä).' }
+    @{ P = 'HKCU:\Control Panel\Accessibility\Keyboard Response'; N = 'Flags'; V = '122'; W = 'Filter Keys -pikakuvake pois (oikea Shift ei keskeytä peliä).' }
+    @{ P = 'HKCU:\Control Panel\Accessibility\ToggleKeys'; N = 'Flags'; V = '58'; W = 'Toggle Keys -pikakuvake pois (Num Lock 5 s ei keskeytä peliä).' }
+)) {
+    Set-Reg -Path $ak.P -Name $ak.N -Value $ak.V -Type String -Why $ak.W
 }
 
 # ==========================================================================================
@@ -1680,10 +2398,10 @@ foreach ($n in @(
     'SubscribedContent-338387Enabled', 'SubscribedContent-338388Enabled', 'SubscribedContent-338389Enabled',
     'SubscribedContent-338393Enabled', 'SubscribedContent-353694Enabled', 'SubscribedContent-353696Enabled',
     'SubscribedContent-353698Enabled', 'SilentInstalledAppsEnabled', 'PreInstalledAppsEnabled',
-    'OemPreInstalledAppsEnabled', 'SoftLandingEnabled', 'RotatingLockScreenOverlayEnabled'
+    'OemPreInstalledAppsEnabled', 'SoftLandingEnabled', 'RotatingLockScreenOverlayEnabled', 'RotatingLockScreenEnabled'
 )) {
     Set-Reg -Path $cdmPath -Name $n -Value 0 -Type DWord `
-        -Why 'Mainokset, vinkit, ehdotukset ja hiljainen sovellusasennus pois.'
+        -Why 'Mainokset, vinkit, ehdotukset, hiljainen sovellusasennus ja Spotlight-lukitusnäytön kuvat pois.'
 }
 
 # 10b. Mainos-ID ja toimintahistoria
@@ -1704,6 +2422,11 @@ Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy' -Name 'T
 Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement' -Name 'ScoobeSystemSettingEnabled' -Value 0 -Type DWord `
     -Why 'Ei "viimeistele laitteen käyttöönotto" -ehdotuksia.'
 
+# 10b2. Privacy & security > General: kaikki neljä kytkintä pois. Mainos-ID, Start-seuranta ja
+# Settings-ehdotukset on hoidettu muualla; tässä kieliluettelon esto verkkosivuilta.
+Set-Reg -Path 'HKCU:\Control Panel\International\User Profile' -Name 'HttpAcceptLanguageOptOut' -Value 1 -Type DWord `
+    -Why 'Verkkosivut eivät pääse käsiksi kieliluetteloon (Privacy & security > General).'
+
 # 10c. Palaute ja telemetria
 Set-Reg -Path 'HKCU:\Software\Microsoft\Siuf\Rules' -Name 'NumberOfSIUFInPeriod' -Value 0 -Type DWord `
     -Why 'Windows ei kysy palautetta kesken käytön.'
@@ -1713,8 +2436,28 @@ foreach ($kv in @(
     @{ N = 'DoNotShowFeedbackNotifications';  V = 1; W = 'Ei palautepyyntöjä.' }
     @{ N = 'LimitDiagnosticLogCollection';    V = 1; W = 'Diagnostiikkalokien keruu rajoitettu.' }
     @{ N = 'LimitDumpCollection';             V = 1; W = 'Muistivedosten keruu rajoitettu.' }
+    @{ N = 'DisableOneSettingsDownloads';    V = 1; W = 'OneSettings-palvelun konfiguraatiohaut pois (vähemmän taustayhteyksiä Microsoftiin; Pro/Enterprise, Home voi ohittaa politiikan).' }
 )) {
     Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' -Name $kv.N -Value $kv.V -Type DWord -Why $kv.W
+}
+
+# Virheraportointi: ei automaattista lähetystä Microsoftille. Sovellukset ja pelit toimivat silti;
+# kaatuminen vain sulkee sovelluksen kuten ennenkin.
+Set-Reg -Path 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting' -Name 'Disabled' -Value 1 -Type DWord `
+    -Why 'Windowsin virheraportointi pois (ei taustalähetystä Microsoftille).'
+Set-Reg -Path 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting' -Name 'DontSendAdditionalData' -Value 1 -Type DWord `
+    -Why 'Ei lisätietojen lähetystä virheraporteissa.'
+
+# Syöte, käsiala, kontaktit, online-puhe ja kirjoitusvihjeet pois (yksityisyys, ei taustakeruuta).
+foreach ($kv in @(
+    @{ P = 'HKCU:\Software\Microsoft\InputPersonalization'; N = 'RestrictImplicitTextCollection'; V = 1; W = 'Kirjoitetun tekstin keruu pois.' }
+    @{ P = 'HKCU:\Software\Microsoft\InputPersonalization'; N = 'RestrictImplicitInkCollection'; V = 1; W = 'Käsialan keruu pois.' }
+    @{ P = 'HKCU:\Software\Microsoft\InputPersonalization\TrainedDataStore'; N = 'HarvestContacts'; V = 0; W = 'Yhteystietojen keruu pois.' }
+    @{ P = 'HKCU:\Software\Microsoft\Personalization\Settings'; N = 'AcceptedPrivacyPolicy'; V = 0; W = 'Ei personointia syötetietojen perusteella.' }
+    @{ P = 'HKCU:\Software\Microsoft\Input\Settings'; N = 'InsightsEnabled'; V = 0; W = 'Kirjoitusvihjeet (typing insights) pois.' }
+    @{ P = 'HKCU:\Software\Microsoft\Speech_OneCore\Settings\OnlineSpeechPrivacy'; N = 'HasAccepted'; V = 0; W = 'Online-puheentunnistus pois (ei puheen lähetystä pilveen).' }
+)) {
+    Set-Reg -Path $kv.P -Name $kv.N -Value $kv.V -Type DWord -Why $kv.W
 }
 # Vanha (Windows 10 -aikainen) telemetriapolitiikan sijainti ja SQM/CEIP-keräys pois.
 Set-Reg -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\DataCollection' -Name 'AllowTelemetry' -Value 0 -Type DWord `
@@ -1725,6 +2468,8 @@ Set-Reg -Path 'HKLM:\SOFTWARE\Microsoft\SQMClient\Windows' -Name 'CEIPEnable' -V
 # 10d. Haku: ei Bing-verkkoehdotuksia, ei Cortanaa, ei hakukorostuksia
 Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' -Name 'BingSearchEnabled' -Value 0 -Type DWord `
     -Why 'Ei Bing-verkkotuloksia Start-valikon hakuun.'
+Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' -Name 'BackgroundAppGlobalToggle' -Value 0 -Type DWord `
+    -Why 'Taustasovellusten pääkytkin pois myös Search-avaimesta (vanha Windows 10/11-yhteensopivuus).'
 Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' -Name 'CortanaConsent' -Value 0 -Type DWord `
     -Why 'Cortana-pilvi pois.'
 Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings' -Name 'IsDynamicSearchBoxEnabled' -Value 0 -Type DWord `
@@ -1746,11 +2491,22 @@ foreach ($kv in @(
     @{ N = 'TaskbarMn';          V = 0; W = 'Chat/Teams-painike pois tehtäväpalkista.' }
     @{ N = 'ShowCopilotButton';  V = 0; W = 'Copilot-painike pois.' }
     @{ N = 'ShowSyncProviderNotifications'; V = 0; W = 'Ei mainoksia Resurssienhallintaan.' }
+    @{ N = 'Start_IrisRecommendations'; V = 0; W = 'Ei suosituksia (vinkit, sovellusmainokset) Start-valikkoon.' }
+    @{ N = 'Start_AccountNotifications'; V = 0; W = 'Ei tili-ilmoituksia Start-valikkoon.' }
+    @{ N = 'Start_TrackProgs'; V = 0; W = 'Ei sovellusten käynnistysten seurantaa Start-valikkoa varten.' }
 )) {
     Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name $kv.N -Value $kv.V -Type DWord -Why $kv.W
 }
 Set-Reg -Path 'HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot' -Name 'TurnOffWindowsCopilot' -Value 1 -Type DWord `
     -Why 'Windows Copilot pois (ei taustaprosessia/verkkoa).'
+Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' -Name 'TurnOffWindowsCopilot' -Value 1 -Type DWord `
+    -Why 'Windows Copilot pois koneenlaajuisesti (ei taustaprosessia/verkkoa).'
+Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'HideRecommendedSection' -Value 1 -Type DWord `
+    -Why 'Start-valikon Recommended-osio pois (Pro/Enterprise; Home voi ohittaa politiikan).'
+Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'HideRecommendedPersonalizedSites' -Value 1 -Type DWord `
+    -Why 'Ei personoituja verkkosivusuosituksia Start-valikkoon (Pro/Enterprise).'
+Set-Reg -Path 'HKCU:\Software\Policies\Microsoft\Windows\CurrentVersion\AccountNotifications' -Name 'DisableAccountNotifications' -Value 1 -Type DWord `
+    -Why 'Ei tili-ilmoituksia (politiikka; Pro/Enterprise).'
 Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI' -Name 'DisableAIDataAnalysis' -Value 1 -Type DWord `
     -Why 'Recall/AI-analyysi pois (koskee Copilot+ -koneita, muilla harmiton).'
 Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI' -Name 'AllowRecallEnablement' -Value 0 -Type DWord `
@@ -1761,6 +2517,8 @@ Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' -Name 'AllowNewsAndInteres
 # 10f. Delivery Optimization: ei P2P-vertaisjakamista (ei ylimääräistä kaistaa/CPU:ta)
 Set-Reg -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config' -Name 'DODownloadMode' -Value 0 -Type DWord `
     -Why 'Päivitykset suoraan Microsoftilta (HTTP), ei vertaisverkosta.'
+Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization' -Name 'DODownloadMode' -Value 0 -Type DWord `
+    -Why 'Delivery Optimization -politiikka: ei P2P-vertaisjakamista (sama asia koneenlaajuisesti).'
 
 # 10g. Selaimet: tausta-ajo ja "startup boost" pois sulkemisen jälkeen.
 # Nämä ovat selainten omia dokumentoituja politiikkoja. Ne eivät muuta selaimen toimintaa
@@ -1768,11 +2526,16 @@ Set-Reg -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimizat
 foreach ($kv in @(
     @{ N = 'BackgroundModeEnabled'; V = 0; W = 'Edge ei jää taustalle, kun viimeinen ikkuna suljetaan.' }
     @{ N = 'StartupBoostEnabled';   V = 0; W = 'Edge ei käynnisty etukäteen taustalle.' }
+    @{ N = 'NetworkPredictionOptions'; V = 2; W = 'Edge ei esilataa sivuja taustalla (ei DNS-/yhteysennakointia eikä prerenderöintiä).' }
 )) {
     Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name $kv.N -Value $kv.V -Type DWord -Why $kv.W
 }
 Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Google\Chrome' -Name 'BackgroundModeEnabled' -Value 0 -Type DWord `
     -Why 'Chrome ei jää taustalle, kun viimeinen ikkuna suljetaan.'
+Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Google\Chrome' -Name 'NetworkPredictionOptions' -Value 2 -Type DWord `
+    -Why 'Chrome ei esilataa sivuja taustalla (ei DNS-/yhteysennakointia eikä prerenderöintiä).'
+Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Google\Chrome' -Name 'MetricsReportingEnabled' -Value 0 -Type DWord `
+    -Why 'Chrome ei lähetä käyttö- ja kaatumistietoja Googlelle.'
 Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Communications' -Name 'ConfigureChatAutoInstall' -Value 0 -Type DWord `
     -Why 'Teams/Chat-sovelluksen automaattinen asennus pois.'
 
@@ -1781,6 +2544,87 @@ Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serializ
     -Why 'Käynnistysohjelmat käynnistyvät heti ilman Windowsin tahallista viivettä.'
 Set-Reg -Path 'HKCU:\Control Panel\Desktop' -Name 'MenuShowDelay' -Value '0' -Type String `
     -Why 'Valikot avautuvat heti (ei 400 ms viivettä).'
+
+# 10i. Taustasovellukset (UWP/Store) pois kaikilta, myös Microsoftin omilta.
+# Windows 11:ssä ei ole enää yhtä "Background apps" -sivua: asetus on kolmessa paikassa:
+#   1) koneen politiikka LetAppsRunInBackground=2 (Force Deny),
+#   2) käyttäjän pääkytkin GlobalUserDisabled=1 (+ Search\BackgroundAppGlobalToggle=0),
+#   3) jokainen olemassa oleva sovelluskohtainen merkintä (Disabled=1, DisabledByUser=1).
+# HUOM: tämä estää Store-sovellusten taustailmoitukset ja taustasynkronoinnin. Pelit ja
+# selaimet (Win32-ohjelmat) eivät tästä kärsi. Poistettavissa RESTORE.ps1:llä.
+Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy' -Name 'LetAppsRunInBackground' -Value 2 -Type DWord `
+    -Why 'Windows-sovellukset eivät jää taustalle (politiikka; tehoaa Pro/Enterprise-versiossa, Home osittain).'
+Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' -Name 'GlobalUserDisabled' -Value 1 -Type DWord `
+    -Why 'Taustasovellukset pois päältä myös käyttäjätasolla -> vähemmän taustaprosesseja.'
+
+# Valitsee BackgroundAccessApplications-avaimen aliavainten nimet. Palauttaa merkkijonot
+# (tai PSChildName-kentän) siivottuna ja ilman duplikaatteja; tyhjät ja nullit ohitetaan.
+function Select-BackgroundAppEntries {
+    param([object[]]$Keys = @())
+    $out = @()
+    foreach ($k in @($Keys)) {
+        if (-not $k) { continue }
+        $n = ''
+        if ($k -is [string]) { $n = $k } else { $n = [string]$k.PSChildName }
+        if ([string]::IsNullOrWhiteSpace($n)) { continue }
+        if ($out -notcontains $n) { $out += $n }
+    }
+    return $out
+}
+
+# Asettaa jokaiselle BackgroundAccessApplications-aliarvaimelle Disabled=1 ja
+# DisabledByUser=1. Ilman -Keys-listaa aliavaimet rekisteristä (-Keys on testausta varten).
+# Palauttaa käsiteltyjen aliavainten määrän tai -1, jos luku epäonnistui. Virheet viedään
+# OnWarning-kutsulle, jotta ne näkyvät lokissa eivätkä katoa hiljaa.
+function Set-BackgroundAppState {
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [AllowEmptyCollection()][object[]]$Keys = $null,
+        [scriptblock]$OnWarning = $null
+    )
+    if ($null -eq $Keys) {
+        if (-not (Test-Path -LiteralPath $Root)) { return 0 }
+        try {
+            $Keys = @(Get-ChildItem -LiteralPath $Root -ErrorAction Stop)
+        } catch {
+            if ($OnWarning) { & $OnWarning ("Taustasovellusavainten luku epäonnistui: {0}" -f $_.Exception.Message) }
+            return -1
+        }
+    }
+    $count = 0
+    foreach ($name in @(Select-BackgroundAppEntries -Keys @($Keys))) {
+        $path = "$Root\$name"
+        try {
+            Set-Reg -Path $path -Name 'Disabled' -Value 1 -Type DWord `
+                -Why "Taustasovellus $name pois päältä (sovelluskohtainen asetus)."
+            Set-Reg -Path $path -Name 'DisabledByUser' -Value 1 -Type DWord `
+                -Why "Taustasovellus $name pois päältä (käyttäjän valinta)."
+            $count++
+        } catch {
+            if ($OnWarning) { & $OnWarning ("Taustasovelluksen {0} asetus epäonnistui: {1}" -f $name, $_.Exception.Message) }
+        }
+    }
+    return $count
+}
+
+$bgaRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications'
+$bgaWarn = { param([string]$Msg) Write-Log ("   [HUOM] {0}" -f $Msg) -Color Yellow }
+$bgaCount = Set-BackgroundAppState -Root $bgaRoot -OnWarning $bgaWarn
+if ($bgaCount -gt 0) {
+    Write-Log ("   [OK] {0} taustasovelluksen sovelluskohtaiset asetukset käsiteltiin (Disabled=1, DisabledByUser=1)." -f $bgaCount) -Color DarkGray
+} elseif ($bgaCount -eq 0) {
+    Write-Log '   [HUOM] BackgroundAccessApplications-aliavaimia ei löytynyt: pääkytkin (GlobalUserDisabled=1) ja politiikka (LetAppsRunInBackground=2) hoitavat eston (Home-versiossa politiikka ei tehoa).' -Color DarkGray
+} else {
+    Write-Log '   [HUOM] Taustasovellusavainten käsittely epäonnistui. Tarkista Asetukset > Sovellukset > Asennetut sovellukset -sivun Taustasovellusten käyttöoikeudet.' -Color Yellow
+}
+
+# 10j. Suorituskykyasetukset (System Properties > Performance, "system.cpl"): paras suorituskyky.
+# VisualFXSetting=2 = "Säädä parhaan suorituskyvyn mukaan": animaatiot, varjot ja
+# ikkunatehosteet pois. Vaatii uloskirjautumisen/käynnistyksen. Palautuu RESTORE.ps1:llä.
+Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' -Name 'VisualFXSetting' -Value 2 -Type DWord `
+    -Why 'Suorituskykyasetukset: paras suorituskyky (animaatiot ja varjot pois; vaatii uloskirjautumisen).'
+Set-Reg -Path 'HKCU:\Control Panel\Desktop\WindowMetrics' -Name 'MinAnimate' -Value '0' -Type String `
+    -Why 'Ikkunoiden pienennys-/suurennusanimaatio pois.'
 
 # ==========================================================================================
 # 11.  ESIASENNETUT TURHAOHJELMAT (debloat)
@@ -1791,13 +2635,26 @@ function Test-BloatAppx {
     param([string]$Name)
     if ([string]::IsNullOrWhiteSpace($Name)) { return $false }
     # OMEN Gaming Hub on HP:n suorituskykypaneeli: sitä EI koskaan poisteta.
-    if ($Name -match '(?i)OMEN|GamingHub') { return $false }
+    if ($Name -match '(?i)GamingHub|OmenCommandCenter') { return $false }
     $patterns = @(
         'Microsoft.549981C3F5F10'
         'Microsoft.BingNews'
         'Microsoft.BingWeather'
         'Microsoft.BingFinance'
         'Microsoft.BingSports'
+        'Microsoft.BingSearch'
+        'Microsoft.BingTranslator'
+        'Microsoft.BingTravel'
+        'Microsoft.3DBuilder'
+        'Microsoft.Windows.AIHub'
+        'Microsoft.M365Companions'
+        'Microsoft.PCManager'
+        'Microsoft.MicrosoftPCManager'
+        'Microsoft.StartExperiencesApp'
+        'Microsoft.WidgetsPlatformRuntime'
+        'MicrosoftWindows.Client.WebExperience'
+        'Microsoft.Whiteboard'
+        'Microsoft.NetworkSpeedTest'
         'Microsoft.GetHelp'
         'Microsoft.Getstarted'
         'Microsoft.Microsoft3DViewer'
@@ -1812,12 +2669,26 @@ function Test-BloatAppx {
         'Microsoft.WindowsFeedbackHub'
         'Microsoft.WindowsMaps'
         'Microsoft.ZuneVideo'
+        'Microsoft.ZuneMusic'
+        'Microsoft.WindowsAlarms'
+        'MicrosoftCorporationII.MicrosoftFamily'
+        'MicrosoftWindows.CrossDevice'
+        'Microsoft.Wallet'
+        'Microsoft.LinkedIn'
+        'Microsoft.OutlookForWindows'
+        'Microsoft.YourPhone'
+        'Microsoft.Windows.DevHome'
+        'Microsoft.MicrosoftStickyNotes'
+        'Microsoft.MicrosoftJournal'
+        'Microsoft.WindowsSoundRecorder'
         'Microsoft.Todos'
         'Microsoft.PowerAutomateDesktop'
         'MicrosoftTeams'
         'MSTeams'
         'Microsoft.XboxApp'
         'Microsoft.Copilot'
+        'Microsoft.Windows.Ai.Copilot.Provider'
+        'Microsoft.WindowsCopilot'
         'Clipchamp.Clipchamp'
         'SpotifyAB.SpotifyMusic'
         '*TikTok*'
@@ -1828,8 +2699,13 @@ function Test-BloatAppx {
         'Instagram.*'
     )
     foreach ($p in $patterns) { if ($Name -like $p) { return $true } }
-    # HP:n omat mainos-/tukisovellukset (Appx-nimi alkaa HP:n julkaisijatunnuksella AD2F1837)
-    if ($Name -match '^AD2F1837\.' -and $Name -match '(?i)HPSupportAssistant|myHP|HPDocumentation|HPQuickDrop|HPPrivacySettings|HPWelcome|HPAnalytics|HPConnectedDrive|HPPrinterControl|HPSmart|HPSureClick|HPAudioSwitch|HPDisplayControl') {
+    # Huom: MicrosoftWindows.CrossDevice on puhelin/Phone Link -tausta (CrossDeviceService.exe).
+    # Koska Your Phone poistetaan, myös Cross Device poistetaan; puhelinintegrointi ei silloin
+    # toimi. Paketin voi asentaa takaisin Microsoft Storesta.
+    # HP:n omat mainos-/tuki-/taustasovellukset (Appx-nimi alkaa HP:n julkaisijatunnuksella
+    # AD2F1837). OMEN Gaming Hub, HP:n pikanäppäimet (Hotkey), System Event Utility ja
+    # HP PC Hardware Diagnostics jäävät.
+    if ($Name -match '^AD2F1837\.' -and $Name -match '(?i)HPSupportAssistant|myHP|HPDocumentation|HPQuickDrop|HPPrivacySettings|HPWelcome|HPAnalytics|HPConnectedDrive|HPPrinterControl|HPSmart|HPSureClick|HPAudioSwitch|HPDisplayControl|HPConnectionOptimizer|HPPowerManager|HPNotices|HPInsights|HPCMS|HPSystemInfo|HPJumpStart|HPConnectedMusic|HPWorkWell|OMENCamera|OMEN.*Camera|HPAIExperienceCenter|HPConnectedPhoto|HPDesktopSupportUtilities|HPEasyClean|HPFileViewer|HPRegistration') {
         return $true
     }
     # Kokeiluturvaohjelmat (Appx)
@@ -1873,6 +2749,7 @@ if ($SkipDebloat) {
             $script:Changed++
             Write-Log ("   [POISTETTU] {0}" -f $name) -Color Green
         } elseif ($pkgs.Count -gt 0) {
+            $script:Failed++
             Write-Log ("   [EI ONNISTU] {0} (käytössä tai suojattu)" -f $name) -Color Yellow
         }
     }
@@ -1896,6 +2773,13 @@ if ($SkipDebloat) {
     } else {
         Write-Log ("   Sovelluksia poistettu: {0}. Xbox/Game Pass -osat, Store, OMEN Gaming Hub, kuvat, laskin ja muistio jäivät." -f $removedNow) -Color Cyan
     }
+    if (($bloatNames -contains 'MicrosoftWindows.CrossDevice') -or ($script:RemovedApps -contains 'MicrosoftWindows.CrossDevice')) {
+        Write-Log '   HUOM: Puhelinintegrointi (Phone Link / Cross Device) ei toimi, koska Cross Device -taustapaketti poistettiin. Asennettavissa Storesta takaisin.' -Color DarkGray
+    }
+    $widgetsPkgs = @('MicrosoftWindows.Client.WebExperience', 'Microsoft.StartExperiencesApp', 'Microsoft.WidgetsPlatformRuntime')
+    if (@($widgetsPkgs | Where-Object { ($bloatNames -contains $_) -or ($script:RemovedApps -contains $_) }).Count -gt 0) {
+        Write-Log '   HUOM: Widgets/Uutiset-poletin taustapaketit poistettiin; Widgets (Win+W) ei toimi. Store voi asentaa ne takaisin ja Windows Update voi palauttaa ne.' -Color DarkGray
+    }
 }
 
 # 11b. Win32-turvaohjelmat (McAfee/Norton) ja HP Support Assistant: tunnistus ja ohje
@@ -1903,10 +2787,12 @@ $avFound = @($script:UninstallEntries | Where-Object { $_.DisplayName -match '(?
 foreach ($a in $avFound) {
     Write-Log ("   [HUOM] Kokeiluturvaohjelma: {0} {1}. Poista se käsin: Asetukset > Sovellukset > Asennetut sovellukset." -f $a.DisplayName, $a.DisplayVersion) -Color Yellow
     Write-Log '          Kolmannen osapuolen turvaohjelma hidastaa pelejä ja on turha, koska Defender on jo päällä.' -Color DarkGray
+    $script:ManualNotes.Add(("Poista kokeiluturvaohjelma {0} käsin: Asetukset > Sovellukset > Asennetut sovellukset." -f $a.DisplayName)) | Out-Null
 }
 $hpSA = @($script:UninstallEntries | Where-Object { $_.DisplayName -match '(?i)HP Support Assistant' })
 if ($hpSA.Count -gt 0 -and -not $SkipDebloat) {
     Write-Log '   [HUOM] HP Support Assistant (Win32) löytyi. Jos se on turha, poista se Asetuksista. BIOS-päivitykset saat hp.com-sivustolta.' -Color DarkGray
+    $script:ManualNotes.Add('Poista HP Support Assistant käsin (Asetukset > Sovellukset), jos et käytä sitä. BIOS-päivitykset saat hp.com-sivustolta.') | Out-Null
 }
 
 # 11c. OneDrive pois oletuksena (-KeepOneDrive säilyttää). Henkilökohtaisia tiedostoja
@@ -1991,6 +2877,24 @@ if ($KeepOneDrive) {
     }
 }
 
+# HP:n oma telemetria: HP Touchpoint/Insights Analytics ja HP Insights -agentti. Palauttaa
+# palveluiden nimet. OMEN Gaming Hubin tarvitsemiin HSA-palveluihin (HP App Helper HSA,
+# HP Omen HSA, HP System Info HSA) EI kosketa, koska OMEN käyttää niitä mm. tuulettimiin.
+function Select-HpTelemetryServices {
+    param([object[]]$Services = @())
+    $found = @()
+    foreach ($s in @($Services)) {
+        if (-not $s) { continue }
+        $n = [string]$s.Name
+        $d = [string]$s.DisplayName
+        if ([string]::IsNullOrWhiteSpace($n)) { continue }
+        if (($n -match '(?i)^(HpTouchpointAnalyticsService|hpLHAgent|WXPInsightsAgent|WXPInsightsAnalytics|HPInsightsAgent|HPInsightsAnalytics)$') -or ($d -match '(?i)HP (Touchpoint|Insights) Analytics|^HP Insights( Agent)?$' -and $d -notmatch '(?i)OMEN|HSA')) {
+            if ($found -notcontains $n) { $found += $n }
+        }
+    }
+    return $found
+}
+
 # ==========================================================================================
 # 12.  PALVELUT
 # ==========================================================================================
@@ -2007,17 +2911,73 @@ if ($KeepServices) {
         'MapsBroker'       = 'Offline-karttojen lataus. Ei tarvita.'
         'RetailDemo'       = 'Kauppojen esittelytila-apuri.'
         'Fax'              = 'Faksipalvelu (perintöä).'
+        'PrintNotify'      = 'Tulostimen laajennusilmoitukset. Itse tulostus (Spooler) toimii silti.'
         'WMPNetworkSvc'    = 'Windows Media Player -verkkostreamaus.'
         'RemoteRegistry'   = 'Etähallintarekisteri.'
         'SysMain'          = 'Superfetch: esilataa sovelluksia muistiin. NVMe-levyllä ja 8 GB RAM:lla turha muistin/levyn kuluttaja.'
         'WSearch'          = 'Windows-haku: indeksoi levyä taustalla ja vie RAM:ia. HUOM: Explorerin tiedostohaku ei toimi ilman tätä; palauta RESTORE.ps1:llä tai käytä -KeepServices.'
+        'PcaSvc'           = 'Ohjelmien yhteensopivuusavustaja.'
+        'WerSvc'           = 'Windowsin virheraportointi.'
+        'DPS'              = 'Diagnostiikkakäytäntöpalvelu (telemetrian apuri).'
+        'WdiServiceHost'   = 'Diagnostiikka-ajo.'
+        'WdiSystemHost'    = 'Diagnostiikka-ajo.'
+        'TrkWks'           = 'Linkkien seuranta.'
+        'SCardSvr'         = 'Älykorttipalvelu.'
+        'ScDeviceEnum'     = 'Älykortin lukijat.'
+        'SCPolicySvc'      = 'Älykortin käytäntö.'
+        'PhoneSvc'         = 'Puhelinpalvelu.'
+        'TapiSrv'          = 'Puhelin-API.'
+        'SEMgrSvc'         = 'Maksut / NFC.'
+        'WalletService'    = 'Lompakko.'
+        'wisvc'            = 'Windows Insider -palvelu.'
+        'PushToInstall'    = 'Etäasennukset Storeen.'
+        'RemoteAccess'     = 'Reititys ja etäkäyttö.'
+        'stisvc'           = 'Kuvien haku skannereista (ei tarvita pelaamiseen).'
+        'AJRouter'         = 'AllJoyn-esineiden reititys (IoT). Ei tarvita pelaamiseen.'
+        'diagsvc'          = 'Vianmääritys (Get Help). Ei tarvita pelaamiseen.'
+        'NvTelemetryContainer' = 'NVIDIA-telemetria (vain jos NVIDIA on asentanut sen).'
+        'diagnosticshub.standardcollector.service' = 'Diagnostics Hub -kerääjä (Visual Studio / vianmääritys). Ei tarvita pelaamiseen.'
+        'CscService'       = 'Offline Files: verkkojakojen offline-kopiot. Ei tarvita kotikoneessa.'
+        'Wecsvc'           = 'Windows Event Collector: kerää tapahtumia etäkoneista (yrityskäyttö).'
+        'lfsvc'            = 'Geolocation Service: sijainti ja geofencet. Sijaintia pyytävät sovellukset eivät saa sijaintia; pelaamiseen ei tarvita.'
+        'InventorySvc'     = 'Laiteinventaario ja päivitysyhteensopivuuden arviointi; voi jumittaa CPU:ta ja vuotaa muistia. Compatibility Appraiser -tehtävä on jo pois.'
+        'WSAIFabricSvc'    = 'Windows AI -komponenttien taustaisäntä (WorkloadsSessionHost). Paikalliset AI-ominaisuudet (Copilot, Recall, Click to Do) eivät toimi; ei vaikuta peleihin. Voi viedä useita gigatavuja RAM:ia, jos se pääsee lataamaan malleja.'
+        'whesvc'           = 'Windows Health and Optimized Experiences: terveys- ja suorituskykyseuranta sekä energiansäästöautomaatio (Adaptive Energy Saver). Pois: paikalliset suorituskykylokit ja automaattinen energiansäästö eivät toimi; ei vaikuta päivityksiin eikä tietoturvaan.'
+        'wuqisvc'          = 'Microsoft Usage and Quality Insights: käyttö- ja laatutietojen keruu (uusi 26H1/26H2). Ei vaikuta päivityksiin.'
+        'Tzautoupdate'     = 'Aikavyöhykkeen automaattinen päivitys (sijainti/lfsvc on jo pois).'
+        'SensrSvc'         = 'Anturien seuranta (mm. automaattinen kirkkaus). Ei tarvita pelaamiseen.'
+        'WpcMonSvc'        = 'Lapsiperheiden valvonta (Microsoft Family). Ei tarvita aikuisen tilillä; Microsoft Family -sovellus poistetaan.'
     }
     foreach ($sn in $svcTrim.Keys) {
         Set-ServiceStart -Name $sn -Start 4 -Why $svcTrim[$sn] -Stop
     }
+    # HP:n oma telemetria (HP Touchpoint/Insights Analytics, HP Insights -agentti) pois, jos
+    # asennettu. OMEN Gaming Hubin tarvitsemiin HSA-palveluihin ei kosketa.
+    $hpTelemetryNames = @(Select-HpTelemetryServices -Services @(Get-Service -ErrorAction SilentlyContinue))
+    foreach ($hn in $hpTelemetryNames) {
+        Set-ServiceStart -Name $hn -Start 4 -Why 'HP:n telemetria (Touchpoint/Insights Analytics). Ei vaikuta OMEN Gaming Hubiin eikä ajureihin.' -Stop
+    }
     if (-not $AuditOnly) {
         Write-Log '   Xbox-palvelut, Defender, Windows Update, palomuuri, tulostus ja Event Log jätettiin ennalleen.' -Color DarkGray
     }
+}
+
+# Lisää NVIDIA:n telemetriatehtävät (NvTmRep/NvTmMon/NvTmCR) tehtävälistaan. Vain telemetria:
+# NvProfileUpdater*- ja SelfUpdate-tehtäviin ei kosketa. Palauttaa lisättyjen määrän;
+# jo listassa olevaa nimeä ei ylikirjoiteta.
+function Add-NvidiaTelemetryTasks {
+    param([System.Collections.Specialized.OrderedDictionary]$TaskTrim, [object[]]$Tasks = @())
+    $added = 0
+    foreach ($nt in @($Tasks)) {
+        if (-not $nt) { continue }
+        $name = [string]$nt.TaskName
+        if ($name -notmatch '^NvTm(Rep|Mon|CR)') { continue }
+        $key = '\' + $name
+        if ($TaskTrim.Contains($key)) { continue }
+        $TaskTrim[$key] = 'NVIDIA-telemetria (NvTm). Ei vaikuta näytönohjaimen toimintaan.'
+        $added++
+    }
+    return $added
 }
 
 # ==========================================================================================
@@ -2041,6 +3001,39 @@ if ($KeepTasks) {
         '\Microsoft\Windows\Feedback\Siuf\DmClient'                                        = 'Palaute-pyynnöt.'
         '\Microsoft\Windows\Feedback\Siuf\DmClientOnScenarioDownload'                       = 'Palaute-pyynnöt (lataus).'
         '\Microsoft\Windows\Windows Media Sharing\UpdateLibrary'                            = 'Mediakirjaston taustapäivitys.'
+        '\Microsoft\Windows\Application Experience\StartupAppTask'                       = 'Käynnistys-sovellusten yhteensopivuustarkistus.'
+        '\Microsoft\Windows\Application Experience\PcaPatchDbTask'                      = 'Yhteensopivuustietokannan päivitys.'
+        '\Microsoft\Windows\Application Experience\MareBackup'                          = 'Yhteensopivuustietojen varmuuskopio (telemetria).'
+        '\Microsoft\Windows\Maintenance\WinSAT'                                          = 'Kokoonpanon arviointi (WinSAT).'
+        '\Microsoft\Windows\Power Efficiency Diagnostics\AnalyzeSystem'                  = 'Energiatehokkuusanalyysi.'
+        '\Microsoft\Windows\MemoryDiagnostic\ProcessMemoryDiagnosticEvents'             = 'Muistidiagnostiikan tapahtumat.'
+        '\Microsoft\Windows\MemoryDiagnostic\RunFullMemoryDiagnostic'                   = 'Muistin täysi diagnostiikka.'
+        '\Microsoft\Windows\DiskFootprint\Diagnostics'                                  = 'Levytilan diagnostiikka.'
+        '\Microsoft\Windows\CloudExperienceHost\CreateObjectTask'                       = 'Käyttöönottokokemus.'
+        '\Microsoft\Windows\Maps\MapsUpdateTask'                                        = 'Karttapäivitys.'
+        '\Microsoft\Windows\Maps\MapsToastTask'                                         = 'Karttailmoitukset.'
+        '\Microsoft\Windows\Location\WindowsActionDialog'                               = 'Sijaintidialogi.'
+        '\Microsoft\Windows\RetailDemo\CleanupOfflineContent'                           = 'Esittelysisällön siivous.'
+        '\Microsoft\Windows\Device Information\Device'                                    = 'Laiteinventaario Microsoftille (devicecensus.exe).'
+        '\Microsoft\Windows\Device Information\Device User'                               = 'Käyttäjäkohtainen laiteinventaario (devicecensus.exe).'
+        '\Microsoft\Windows\Flighting\OneSettings\RefreshCache'                           = 'OneSettings-konfiguraatiovälimuistin päivitys (taustayhteydet).'
+        '\Microsoft\Windows\Flighting\FeatureConfig\UsageDataFlushing'                    = 'Käyttötietopuskurin käsittely (telemetria).'
+        '\Microsoft\Windows\Flighting\FeatureConfig\UsageDataReporting'                   = 'Käyttötietojen raportointi (telemetria).'
+        '\Microsoft\Windows\Flighting\FeatureConfig\BootstrapUsageDataReporting'          = 'Käyttötietojen raportoinnin käynnistys (telemetria).'
+        '\Microsoft\Windows\PI\Sqm-Tasks'                                                 = 'SQM-laadunseuranta (telemetria).'
+        '\Microsoft\Windows\Sustainability\SustainabilityTelemetry'                      = 'Kestävyys-/energiatietojen telemetria.'
+        '\Microsoft\Windows\Sysmain\ResPriStaticDbSync'                                   = 'SysMainin tietokannan synkronointi (SysMain on jo pois).'
+        '\Microsoft\Windows\Sysmain\WsSwapAssessmentTask'                                 = 'SysMainin työmuistin arviointi (SysMain on jo pois).'
+    }
+    # 13b. NVIDIA:n telemetriatehtävät (NvTmRep/NvTmMon/NvTmCR) vain vanhemmilla ajureilla.
+    # Uusissa NVIDIA App -ajureissa niitä ei ole; päivitys- ja profiilitehtäviin
+    # (NvProfileUpdater, SelfUpdate) EI kosketa. Lisäys tehdään Add-NvidiaTelemetryTasks-
+    # funktiolla, joka on testattu myös Test-Optimize-Victus.ps1:ssä.
+    if ($script:HasNvidia) {
+        try {
+            $nvRootTasks = @(Get-ScheduledTask -TaskPath '\' -ErrorAction SilentlyContinue)
+            [void](Add-NvidiaTelemetryTasks -TaskTrim $taskTrim -Tasks $nvRootTasks)
+        } catch { }
     }
     $tCount = 0
     foreach ($tn in $taskTrim.Keys) {
@@ -2090,6 +3083,40 @@ function Get-WingetPath {
     if (Test-Path -LiteralPath $alias) { return $alias }
     return $null
 }
+# SHA-256 hex -tiiviste tiedostolle (pienet aakkoset).
+function Get-FileSha256Hex {
+    param([Parameter(Mandatory)][string]$Path)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $fs = [System.IO.File]::OpenRead($Path)
+        try { $bytes = $sha.ComputeHash($fs) } finally { $fs.Dispose() }
+        return (($bytes | ForEach-Object { $_.ToString('x2') }) -join '')
+    } finally {
+        $sha.Dispose()
+    }
+}
+
+# Valitsee GitHub-julkaisusta Ohman.exe-asetan. Hyväksyy vain virallisen P4R1H/ohman-URL:n ja
+# sha256-tiivisteen; palauttaa $null, jos kelvollista asetta ei ole.
+function Select-OhmanAsset {
+    param($Release)
+    if (-not $Release -or -not $Release.assets) { return $null }
+    foreach ($a in @($Release.assets)) {
+        if (-not $a) { continue }
+        if ([string]$a.name -ne 'Ohman.exe') { continue }
+        $url = [string]$a.browser_download_url
+        if ($url -notmatch '^https://github\.com/P4R1H/ohman/releases/download/[A-Za-z0-9._/-]+/Ohman\.exe$') { continue }
+        $digest = [string]$a.digest
+        if ($digest -notmatch '^sha256:[0-9a-fA-F]{64}$') { continue }
+        return [pscustomobject]@{
+            Url    = $url
+            Sha256 = $digest.Substring(7).ToLowerInvariant()
+            Tag    = [string]$Release.tag_name
+        }
+    }
+    return $null
+}
+
 function Test-AfterburnerInstalled {
     foreach ($p in @("${env:ProgramFiles(x86)}\MSI Afterburner\MSIAfterburner.exe", "$env:ProgramFiles\MSI Afterburner\MSIAfterburner.exe")) {
         if (Test-Path -LiteralPath $p) { return $true }
@@ -2141,6 +3168,46 @@ if ($SkipApps) {
     if (-not $winget) {
         Write-Log '   [HUOM] winget ei löytynyt (App Installer). Asenna se Microsoft Storesta.' -Color Yellow
         Write-Log '   MSI Afterburner käsin: https://www.msi.com/Landing/afterburner/graphics-cards' -Color DarkGray
+    }
+
+    # --- Ohman (tuuletinohjaus): ladataan käyttäjän kansioon, EI käynnistetä automaattisesti ---
+    # MSI Afterburner näkee kannettavassa vain NVIDIA:n GPU-tuulettimen. HP:n CPU-/järjestelmätuuletin
+    # kuuluu HP:n firmwarelle (WMI hpqBIntM), jota Ohman käyttää. Lataus varmistetaan GitHubin
+    # julkaisun SHA-256-tiivisteellä. Ohman on kolmannen osapuolen sovellus, ei HP:n virallinen.
+    $ohExe = Join-Path $env:LOCALAPPDATA 'Programs\Ohman\Ohman.exe'
+    if (Test-Path -LiteralPath $ohExe) {
+        Write-Log ("   [OK - VALMIS] Ohman (tuuletinohjaus) on jo ladattu: {0}" -f $ohExe) -Color DarkGray
+    } elseif ($AuditOnly) {
+        Write-Log ("   [LADATTAISIIN] Ohman (tuuletinohjaus, GitHub P4R1H/ohman) -> {0}" -f $ohExe) -Color Green
+    } else {
+        $ohTmp = $null
+        try {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            $ohRel = Invoke-RestMethod -Uri 'https://api.github.com/repos/P4R1H/ohman/releases/latest' -Headers @{ 'User-Agent' = 'VictusOpt' } -TimeoutSec 30 -ErrorAction Stop
+            $ohAsset = Select-OhmanAsset -Release $ohRel
+            if (-not $ohAsset) { throw 'julkaisusta ei löytynyt Ohman.exe-asetta, jonka SHA-256 on saatavilla' }
+            $ohDir = Split-Path -Parent $ohExe
+            New-Item -Path $ohDir -ItemType Directory -Force | Out-Null
+            $ohTmp = "$ohExe.download"
+            Invoke-WebRequest -Uri $ohAsset.Url -OutFile $ohTmp -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop
+            $ohSize = (Get-Item -LiteralPath $ohTmp -ErrorAction Stop).Length
+            if ($ohSize -lt 500KB -or -not (Test-PeFile -Path $ohTmp)) { throw 'ladattu tiedosto ei ole kelvollinen Ohman.exe' }
+            $ohHash = Get-FileSha256Hex -Path $ohTmp
+            if ($ohHash -ne $ohAsset.Sha256) { throw ("SHA-256 ei täsmää (saatiin {0}, odotettiin {1})" -f $ohHash, $ohAsset.Sha256) }
+            Move-Item -LiteralPath $ohTmp -Destination $ohExe -Force -ErrorAction Stop
+            $script:Changed++
+            Write-Log ("   [LADATTU] Ohman {0} (tuuletinohjaus) -> {1} (SHA-256 vahvistettu)." -f $ohAsset.Tag, $ohExe) -Color Green
+            Write-Log '   Ohman EI käynnistynyt automaattisesti. Avaa se itse järjestelmänvalvojana (Ohman.exe) ja valitse Max tai oma käyrä.' -Color DarkGray
+            Write-Log '   Älä käytä OMEN Gaming Hubin tuuletinohjausta samaan aikaan. Jos et halua Ohmania, poista tiedosto.' -Color DarkGray
+        } catch {
+            if ($ohTmp -and (Test-Path -LiteralPath $ohTmp)) { try { Remove-Item -LiteralPath $ohTmp -Force -ErrorAction SilentlyContinue } catch { } }
+            Write-Log ("   [HUOM] Ohmanin latausta ei tehty: {0}" -f $_.Exception.Message) -Color Yellow
+            Write-Log '          Lataa käsin: https://github.com/P4R1H/ohman/releases (Ohman.exe).' -Color DarkGray
+            $script:ManualNotes.Add('Lataa tuuletinohjaus Ohman GitHubista: https://github.com/P4R1H/ohman/releases -> Ohman.exe, aja järjestelmänvalvojana.') | Out-Null
+        }
+    }
+    if (-not $AuditOnly -and (Test-Path -LiteralPath $ohExe)) {
+        Write-Log '   Vinkki: Ohmanin Settings > Driver > Install (PawnIO) on valinnainen lisäosa; se antaa tarkan CPU-lämpötilan ja tehorajat (8E5F:n ACPI-anturi voi näyttää liian matalaa).' -Color DarkGray
     }
 
     # --- MSI Afterburner ---
@@ -2285,6 +3352,12 @@ Write-Log ("   Varmuuskopioituja avaimia: {0}" -f $script:Backups.Count) -Color 
 Write-Log ("   Palveluita pois          : {0} | Ajastettuja tehtäviä pois: {1} | Sovelluksia pois: {2}" -f `
     $script:ServicesDisabled.Count, $script:TasksDisabled.Count, $script:RemovedApps.Count) -Color White
 Write-Log ("   Salaisuuspolut estetty   : {0}" -f $script:SecretBlocks) -Color DarkGray
+try {
+    $procEnd = Get-ProcessSummary
+    $procDelta = ''
+    if ($script:ProcStart) { $procDelta = " (ennen: {0})" -f $script:ProcStart.Count }
+    Write-Log ("   PROSESSIT (nyt)          : {0}{1}, työmuistissa {2} MB. Suurimmat: {3}" -f $procEnd.Count, $procDelta, $procEnd.TotalMB, $procEnd.Top) -Color White
+} catch { }
 
 if (-not $AuditOnly -and $script:Backup) {
     $restorePath = Join-Path $script:Backup 'RESTORE.ps1'
@@ -2307,14 +3380,29 @@ if ($AuditOnly) {
     Write-Host '  #  OPTIMOINTI VALMIS - KÄYNNISTÄ KONE UUDELLEEN.                                          #' -ForegroundColor Green
 }
 Write-Host '  ####################################################################################' -ForegroundColor Green
+$failLines = @($script:Log | Where-Object { $_ -match '\[EI ONNISTU\]' })
+if (-not $AuditOnly -and $failLines.Count -gt 0) {
+    Write-Host ''
+    Write-Host '  EPÄONNISTUNEET KOHDAT (sama lista lokissa changes.log):' -ForegroundColor Yellow
+    foreach ($fl in $failLines) { Write-Host ("   " + $fl.Trim()) -ForegroundColor Yellow }
+}
+if (-not $AuditOnly -and $script:ManualNotes.Count -gt 0) {
+    Write-Host ''
+    Write-Host '  KÄSIN TEHTÄVÄT (tärkeät):' -ForegroundColor Yellow
+    foreach ($mn in $script:ManualNotes) { Write-Host ("   - " + $mn) -ForegroundColor Yellow }
+}
 Write-Host ''
 Write-Host '  JATKOTOIMENPITEET (käsin, 2 minuuttia):' -ForegroundColor Cyan
 Write-Host '   1. Käynnistä kone uudelleen (HAGS, VBS, Fullscreen Optimizations, verkkokorttiasetukset ja Fast Startup tarvitsevat sen).' -ForegroundColor Gray
 Write-Host '   2. Pelaa verkkovirralla ja aseta OMEN Gaming Hubista suorituskykytila (Performance) pelien ajaksi.' -ForegroundColor Gray
-Write-Host '   3. MSI Afterburner: avaa kerran. Säädä OSD RTSS:llä. ÄLÄ flashaa VBIOS:ää. Alivoltitus (Ctrl+F) vain käsin ja omalla vastuulla.' -ForegroundColor Gray
+Write-Host '   2b. Virransuunnitelma: HP Victus Ultimate (AC: boost Aggressive, boost-politiikka 100 %, EPP 0 %, minimi 80 %, core parking -minimi 10 %) + Asetukset > Virta ja akku > Tehotila: Best performance. NPU: tarkista Tehtävänhallinta > Suorituskyky > NPU0; jos puuttuu, asenna AMD NPU -ajuri (Windows Update > Valinnaiset päivitykset tai HP).' -ForegroundColor Gray
+Write-Host '   2c. RTX 5050: NVIDIA Control Panel > 3D-asetukset > Virranhallintatila = Suosi enimmäissuorituskykyä; Low Latency Mode = On (kilpapelit Ultra). OMEN Gaming Hub: GPU-tila Discrete/MUX jos tarjolla. Peli täydellä polulla: -BoostGameExe "C:\Games\...\peli.exe" (asettaa myös GpuPreference=2).' -ForegroundColor Gray
+Write-Host '   2d. Näyttö ja NVIDIA App: Asetukset > Näyttö > Lisäasetukset > valitse suurin virkistystaajuus (esim. 144 Hz). NVIDIA App: Instant Replay / ShadowPlay pois, jos et käytä (vie GPU-tehoa).' -ForegroundColor Gray
+Write-Host '   2e. Tuulettimet: MSI Afterburner säätää vain GPU:n tuuletinta. HP:n CPU-/järjestelmätuuletinta varten Ohman.exe (ladattu kansioon %LOCALAPPDATA%\Programs\Ohman, SHA-256 vahvistettu): aja järjestelmänvalvojana, valitse Max tai käyrä. Älä käytä OMEN Gaming Hubin tuuletinohjausta samaan aikaan. Vaihtoehto: OmenCore.' -ForegroundColor Gray
+Write-Host '   3. MSI Afterburner: avaa kerran. Säädä OSD RTSS:llä. ÄLÄ flashaa VBIOS:ää. Alivoltitus (Ctrl+F) ja GPU:n tuuletinkäyrä vain käsin ja omalla vastuulla. CPU-/järjestelmätuuletinta Afterburner ei säädä (käytä Ohmania).' -ForegroundColor Gray
 Write-Host '   4. AMD Software (Adrenalin): tarkista että ajuri asentui; Vari-Bright pois päältä jos kuva tummenee akulla.' -ForegroundColor Gray
-Write-Host '   5. 8 GB RAM: lisää toinen 8 GB DDR5 SO-DIMM -> 16 GB dual-channel. Se on tämän koneen suurin yksittäinen parannus.' -ForegroundColor Gray
-Write-Host '   6. Päivitä NVIDIA-ajuri (NVIDIA App / HP) ja BIOS (hp.com) erikseen. Älä aja muita "optimizer"-skriptejä.' -ForegroundColor Gray
+Write-Host '   5. 8 GB RAM: lisää toinen 8 GB DDR5-5600 SO-DIMM -> 16 GB dual-channel. Se on tämän koneen suurin yksittäinen parannus. BIOSissa ei ole XMP/EXPO-asetusta: muisti käy JEDEC-profiililla (DDR5-5600), joten älä osta XMP/EXPO-only-muistia.' -ForegroundColor Gray
+Write-Host '   6. Päivitä NVIDIA-ajuri (NVIDIA App / HP), BIOS (hp.com) ja AMD Chipset Driver (HP:n tukisivu) erikseen. Älä aja muita "optimizer"-skriptejä.' -ForegroundColor Gray
 Write-Host '   7. Mittaa ennen/jälkeen: CapFrameX tai Afterburner/RTSS (keskiarvo-FPS, 1 % low, lämmöt).' -ForegroundColor Gray
 Write-Host ''
 Write-Host '  MITÄ EI TEHTY (tarkoituksella):' -ForegroundColor Cyan
@@ -2324,6 +3412,17 @@ Write-Host '   - Sivutiedosto ja muistin pakkaus: EI poisteta (8 GB RAM tarvitse
 Write-Host '   - VBS / muistin eheys (Core Isolation) sammutettiin oletuksena: TURVALLISUUS HEIKKENEE. -KeepVbs säilyttää.' -ForegroundColor Yellow
 Write-Host '   - Credential Guard, Kernel Shadow Stack, bcdedit (HPET/dynamictick/hypervisorlaunchtype), MPO, DNS, audiodg-boost: EI kosketa.' -ForegroundColor Gray
 Write-Host '   - GPU-ylikellotus, kellolukitus, tehoraja, VBIOS, TdrDelay: EI (kannettavan VBIOS/HP hallitsee; Afterburner käsin).' -ForegroundColor Gray
+Write-Host '   - NPU: ei ylikelloteta eikä BIOS:ia muuteta. xrt-smi performance -tila on tuettu tapa; NPU:n kellot ja virta tulevat AMD:n ajurista ja firmwaresta.' -ForegroundColor Gray
 Write-Host '   - BIOS-alivoltus ja RAM:n lisäys: käsin (ei skriptattavissa).' -ForegroundColor Gray
+Write-Host '   - BIOS: ei XMP/EXPO-asetusta eikä muistin taajuuden säätöä. HP Victus BIOSissa niitä ei ole; muisti käy JEDEC-profiililla. Tuuletinohjausta ei pakoteta BIOSiin: Ohman on erillinen kolmannen osapuolen sovellus, joka ladataan vain käyttäjän kansioon eikä käynnistetä automaattisesti.' -ForegroundColor Gray
 Write-Host '   - OneDrive poistettiin, mutta sen henkilökohtaisia tiedostoja ei poistettu. Poistetut sovellukset eivät palaudu RESTORE.ps1:llä.' -ForegroundColor Gray
+Write-Host '   - TIETOISET VALINNAT: AC-minimi 80 % nostaa idle-kulutusta hieman; core parking -minimi 10 % (kaikkia ytimiä ei pakoteta hereille) pitää koneen viileämpänä ja boostin pidempään; SvcHost-ryhmitys (8 GB) vähentää prosesseja mutta heikentää palveluiden eristystä. Kaikki palautuvat RESTORE.ps1:llä.' -ForegroundColor Gray
+Write-Host '   - Puhelinintegrointi (Phone Link / Cross Device) poistettiin taustaprosessina; puhelintoiminnot eivät toimi, kunnes asennat Cross Devicen takaisin Storesta (Windows Update voi myös palauttaa sen). Poistetut sovellukset eivät palaudu RESTORE.ps1:llä.' -ForegroundColor Gray
+Write-Host '   - Taustasovellukset (UWP/Store) on estetty kaikilta, myös Microsoftin omilta: Store-sovellusten taustailmoitukset ja taustasynkronointi lakkaavat. Työpöytäohjelmat (pelit, selaimet) eivät tästä kärsi; selainten tausta-ajo estetään erikseen niiden omilla politiikoilla. Käynnistys-sovellukset (Asetukset > Sovellukset > Käynnistys) käydään läpi käsin, koska listalla on myös ajureita ja oma fan-control-sovellus.' -ForegroundColor Gray
+Write-Host '   - Suorituskykyasetukset (paras suorituskyky, system.cpl) poistavat animaatiot ja varjot: käyttöliittymä on nopeampi, mutta teksti voi näyttää karheammalta, kunnes "Sileät näytön reunat" palautetaan Suorituskykyasetuksista. Palautuu RESTORE.ps1:llä.' -ForegroundColor Gray
+Write-Host '   - Ohman (tuuletinohjaus) ladataan käyttäjän kansioon eikä sitä käynnistetä automaattisesti; se on kolmannen osapuolen sovellus (ei HP:n virallinen). Älä käytä OMEN Gaming Hubin tuuletinohjausta samaan aikaan. RESTORE.ps1 ei poista ladattua Ohman.exe-tiedostoa.' -ForegroundColor Gray
+Write-Host '   - Sijaintipalvelu (lfsvc) ja aikavyöhykkeen automaattipäivitys (Tzautoupdate) ovat pois: automaattinen aikavyöhyke ja sijaintia pyytävät sovellukset eivät toimi. Paikallinen AI-säntä (WSAIFabricSvc) on pois: Copilot-, Recall- ja Click to Do -toiminnot eivät toimi (selaimen Copilot toimii yhä). InventorySvc, whesvc ja wuqisvc (yhteensopivuus-, diagnostiikka- ja käyttötietokeruu; whesvc hoitaa myös energiansäästöautomaation) ovat pois. Virheraportointi on pois (ei automaattisia kaatumisraportteja); OneSettings-politiikka voi estää joidenkin osien dynaamisen konfiguraation (Pro/Enterprise). RESTORE.ps1 palauttaa nämä.' -ForegroundColor Gray
+Write-Host '   - Widgets-paketit (Windows Web Experience Pack, Start Experiences, Widgets Platform Runtime) poistettiin: Widgets ja Win+W eivät toimi; Store tai Windows Update voi palauttaa ne. Poistetut sovellukset eivät palaudu RESTORE.ps1:llä.' -ForegroundColor Gray
+Write-Host '   - Esteettömyyspikakuvakkeet (Sticky/Filter/Toggle Keys) eivät enää avaa ponnahdusikkunaa pelin päälle (oletusarvot ilman pikakuvakebittiä; jos ominaisuus oli päällä, sekin sammuu; takaisin Asetuksista tai RESTORE.ps1:llä). HP:n telemetriapalvelut (Touchpoint/Insights Analytics) ovat pois; OMEN Gaming Hubin HSA-palveluihin ei kosketa.' -ForegroundColor Gray
+Write-Host '   - Yhteensopivuusarviointi on pois (Microsoft Compatibility Appraiser -tehtävä ja InventorySvc): Windows Update ei tee täyttä ohjelmisto-/ajuriyhteensopivuuden ennakkoarviota ennen ominaisuuspäivitystä, ja uusien versiotarjousten arviointi voi viivästyä. Pidä NVIDIA- ja AMD-ajurit ajan tasalla ennen isoja Windows-versiopäivityksiä.' -ForegroundColor Gray
 Write-Host ''
