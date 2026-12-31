@@ -30,10 +30,11 @@
     2.  Luo oman virransuunnitelman "HP Victus Ultimate". Modern Standby -koneissa (HP
         Victus) se tehdään Balanced-pohjasta, jotta Windows 11:n tehotila (Power mode)
         toimii; muilla koneilla High Performance -pohjasta. AC = peli/suorituskyky:
-        minimi 80 % (kellot korkealla, boost lähtee heti), max 100 %, boost Aggressive,
-        boost-politiikka 100 %, EPP 0 %, core parking -minimi 10 % (ytimiä saa parkkiin),
-        PCIe ASPM pois; akku =
-        viileä ja säästeliäs (minimi 5 %). Best performance -tehotilan (overlay) AC-arvot
+        minimi 5 % (lepo-ytimet laskevat kelloja ja C-tiloihin -> kone viilenee, boost
+        lähtee heti kuormasta), max 100 %, boost Aggressive, boost-politiikka 100 %,
+        EPP 25 %, core parking pois (100 %; ytimiä ei parkkeerata, joten herätysviive ei
+        aiheuta nykimistä), PCIe ASPM pois; akku = viileä ja säästeliäs (minimi 5 %,
+        core parking 10 %). Best performance -tehotilan (overlay) AC-arvot
         asetetaan samoiksi, koska overlay muuten ylikirjoittaisi esim. EPP:n. Asettaa
         AC:lla tehotilaksi "Best performance". Jos suunnitelman luonti ei onnistu,
         asetukset tehdään nykyiseen suunnitelmaan (PowerSchemes-varmuuskopio palauttaa).
@@ -57,12 +58,20 @@
         Hiiren "Enhance pointer precision" pois (MouseSpeed/Threshold1/Threshold2 = 0).
     7.  Mainokset, ehdotukset, telemetria, Widgets/Copilot/Spotlight-politiikat, OneSettings-
         ja virheraportointihaut, syötteen/puheen keruu, Start-valikon suositukset, käynnistysviive
-        ja NTFS-luontiaika pois, taustasovellukset (UWP/Store) pois kaikilta (politiikka, käyttäjä
-        ja jokainen sovelluskohtainen merkintä; myös Microsoftin omat), Privacy & security -general-
-        kytkimet (kieliluettelo yms.) pois ja Suorituskykyasetukset (system.cpl): paras suorituskyky
-        -visuaalitehoste. Selainten tausta-ajo, startup boost ja verkkosivujen esilataus pois.
+        ja NTFS-luontiaika pois. Taustasovelluksista estetään VAIN turhat (Bing-uutiset/-sää,
+        Get Help, Feedback Hub, Solitaire, Your Phone, Copilot, Widgets, AI Hub, vanha Xbox-
+        sovellus, HP:n mainossovellukset...): globaali taustakytkin palautetaan sallivaksi,
+        vanha kaikki estävä politiikka poistetaan ja estolistan sovellukset estetään
+        sovelluskohtaisilla Disabled/DisabledByUser-arvoilla (ei politiikkaa, jotta
+        Asetusten Taustasovellusten käyttöoikeudet pysyvät näkyvissä). Store, Xbox/Game Pass, Kuvat, Kamera, Muistio, Laskin,
+        Shell, Turvallisuus, Quick Assist, työ-Teams ja muut tärkeät sovellukset saavat toimia
+        taustalla. Privacy & security -general-kytkimet (kieliluettelo yms.) pois ja
+        Suorituskykyasetukset (system.cpl): paras suorituskyky -visuaalitehoste + läpinäkyvyys
+        pois. Selainten tausta-ajo, startup boost ja verkkosivujen esilataus pois.
         Esteettömyyspikakuvakkeet (Sticky/Filter/Toggle Keys) pois, jotta Shift 5x, oikea Shift
-        tai Num Lock eivät avaa ponnahdusikkunaa pelin päälle.
+        tai Num Lock eivät avaa ponnahdusikkunaa pelin päälle. Lisäksi: Chat-kuvake pois
+        politiikalla, hakukorostukset pois, laite-metatietojen automaattinen sovellusasennus
+        pois ja näytön virkistystaajuuden tarkistus raportissa.
     8.  Esiasennetut turhaohjelmat pois (McAfee/Norton-kokeilut, HP-mainosohjelmat ja
         HP AI Experience Center, some/uutiset/pelit, AI Hub, M365 Companions, PC Manager,
         Copilot-lisäosat, puhelin/Cross Device -tausta, Widgets-paketit) ja OneDrive
@@ -102,19 +111,35 @@
     - EI ylikellota GPU:ta, CPU:ta eikä NPU:ta, ei lukitse kelloja eikä pakota tehorajaa
       (kannettavan VBIOS ja HP:n firmware hallitsevat niitä; Afterburnerilla voi säätää GPU:ta
       käsin omalla vastuulla). NPU:n xrt-smi performance -tila on tuettu tapa.
-    - Taustasovellusten esto (UWP/Store) koskee kaikkia Store-sovelluksia, myös Microsoftin omia:
-      niiden taustailmoitukset ja taustasynkronointi lakkaavat. Selainten tausta-ajon estävät
-      niiden omat politiikat (kohta 10g), eivät UWP-esto. Käynnistys-sovellukset (Asetukset >
-      Sovellukset > Käynnistys) käydään läpi käsin: skripti ei sammuta kaikkia, koska listalla on
-      myös ajureita, HP:n pikanäppäimiä ja oma fan-control-sovellus.
+    - Taustasovelluksista estetään vain turhat (kohta 10i): globaali "Let apps run in the
+      background" -kytkin on päällä eikä kaikkia Store-sovelluksia estetä. Estettävät ovat
+      bloat-/mainossovelluksia (esim. Bing-uutiset ja -sää, Get Help, Feedback Hub, Solitaire,
+      Your Phone/Cross Device, Copilot, Widgets, AI Hub, vanha Xbox-sovellus, HP:n
+      mainossovellukset). Store, Xbox/Game Pass -osat, Kuvat, Kamera, Muistio, Laskin,
+      Turvallisuus, Shell, Start, Haku ja muut tärkeät sovellukset saavat toimia taustalla.
+      Aiemman version kaikki taustasovellukset estänyt asetus (GlobalUserDisabled=1,
+      LetAppsRunInBackground=2, BackgroundAppGlobalToggle=0) puretaan tässä ajossa:
+      globaalit arvot palautetaan salliviksi ja politiikka poistetaan (sitä ei aseteta,
+      jotta Asetusten Taustasovellusten käyttöoikeudet pysyvät näkyvissä). Muiden kuin
+      estolistan sovellusten Disabled/DisabledByUser-arvot nollataan vain, jos tällainen
+      vanha tila havaitaan, joten käyttäjän omat valinnat säilyvät jatkossa. Selainten
+      tausta-ajon estävät niiden omat politiikat (kohta 10g).
+      Käynnistys-sovellukset (Asetukset > Sovellukset > Käynnistys) käydään läpi käsin:
+      skripti ei sammuta kaikkia, koska listalla on myös ajureita, HP:n pikanäppäimiä ja
+      oma fan-control-sovellus.
     - Suorituskykyasetukset (paras suorituskyky, system.cpl) poistavat käyttöliittymäanimaatiot ja
       varjot: käyttöliittymä on nopeampi, mutta teksti voi näyttää karheammalta, kunnes "Sileät
       näytön reunat" palautetaan Suorituskykyasetuksista. Palautuu RESTORE.ps1:llä.
     - SvcHost-palveluiden ryhmitys (8 GB RAM) vähentää prosesseja ja hieman muistin
       kulutusta, mutta heikentää palveluiden virhe-eristystä. Palautuu RESTORE.ps1:llä.
-    - AC-minimiteho 80 % pitää kellot korkealla: idle-kulutus ja lämpö nousevat hieman.
-      Akulla minimi on 5 %. CPU-boost on AC:lla aina käytettävissä (Aggressive, politiikka
-      100 %, EPP 0 %), mutta kaikkia ytimiä ei pakoteta hereille: core parking -minimi on 10 %.
+    - AC-virralla boost on aina käytettävissä (Aggressive, boost-politiikka 100 %, EPP 25 %,
+      max 100 %, ei taajuuskattoa), mutta kaikkia ytimiä ei pakoteta korkealle kellotaajuudelle:
+      minimiteho on 5 %, joten lepo-ytimet laskevat kelloja ja menevät C-tiloihin (kone
+      viilenee). Core parking on AC:lla pois (100 %): ytimiä ei parkkeerata, joten niiden
+      herättäminen ei aiheuta mikronykimistä; akulla parking -minimi on 10 %. EPP 25 %
+      (ei 0 %) pitää suorituskyvyn etusijalla mutta välttää EPP 0 %:n korkeamman idle-
+      kulutuksen. Akulla minimi 5 %, boost Efficient Aggressive, boost-politiikka 60 %,
+      EPP 50 %.
     - Paikallinen AI-säntä (WSAIFabricSvc) on pois: Copilot-, Recall-, Click to Do- ym.
       paikalliset AI-toiminnot eivät toimi; ei vaikuta peleihin eikä selaimen Copilotiin.
       HP:n telemetriapalvelut (Touchpoint/Insights Analytics) ovat pois, mutta OMEN Gaming Hubin
@@ -131,6 +156,10 @@
       eivät toimi, kunnes Cross Device -paketti asennetaan takaisin Storesta.
     - EI koske bcdedit-ajastimiin (HPET/dynamictick/useplatformclock), ei disabloi MPO:ta,
       ei muuta DNS:ää eikä nosta audiodg.exe:n MMCSS-prioriteettia.
+    - Ei käytä yleisiä "one-click"-kikkoja, jotka ovat placeboa tai rikkovat toimintoja:
+      MSI-tila, TdrDelay, 0,5 ms:n globaali timer resolution, IPv6/Teredo pois, ilmoitusten
+      esto, Defenderin/Windows Updaten/BitLockerin poisto, Store-sovellusten automaattisten
+      päivitysten esto, näppäimistön/verkon virransäästön pakottaminen akulla.
     - EI aseta rekisteriin kuolleita "GPU-teho" -avaimia (TdrDelay, MSI-tila, NVTweak...).
     - EI poista käyttäjän henkilökohtaisia tiedostoja (OneDrive-kansio ja tiedostot säilyvät).
     - EI tee BIOS-alivoltusta (FIVR/Curve Optimizer) eikä lisää RAM:ia: ne tehdään käsin.
@@ -248,6 +277,11 @@ function Test-SecretPath {
 function Format-SafeValue {
     param($Value)
     if ($null -eq $Value) { return '(puuttui)' }
+    if ($Value -is [array]) {
+        $cnt = @($Value).Count
+        if ($cnt -gt 6) { return ("<{0} kohdetta>" -f $cnt) }
+        return ((@($Value) | ForEach-Object { [string]$_ }) -join '; ')
+    }
     $s = [string]$Value
     if ($s.Length -lt 24) { return $s }
     if ($s -match '^[0-9a-fA-F]{24,}$') { return "<maskattu heksasyyte $($s.Length) merkkiä>" }
@@ -1181,6 +1215,16 @@ try {
     $vcs = @(Get-CimInstance Win32_VideoController -ErrorAction Stop)
     foreach ($g in $vcs) {
         Write-Log ('   NÄYTÖNOHJAIN      : {0} (ajuri {1})' -f $g.Name.Trim(), $g.DriverVersion) -Color White
+        try {
+            $curHz = [int]$g.CurrentRefreshRate; $maxHz = [int]$g.MaxRefreshRate
+            if ($curHz -gt 0 -and $maxHz -gt 0) {
+                Write-Log ("   NÄYTÖN TAATUUS    : {0} Hz (WMI-arvio enintään {1} Hz)" -f $curHz, $maxHz) -Color DarkGray
+                if (([int]$g.CurrentHorizontalResolution -gt 0) -and $curHz -lt $maxHz) {
+                    Write-Log ("   ==> TARKISTA: näyttö saattaa olla {0} Hz:n tilassa, vaikka se tukee {1} Hz:ä. Asetukset > Näyttö > Lisäasetukset > Virkistystaajuus." -f $curHz, $maxHz) -Color Yellow
+                    $script:ManualNotes.Add(("Tarkista näytön virkistystaajuus: nyt {0} Hz, WMI-arvio enintään {1} Hz. Asetukset > Näyttö > Lisäasetukset." -f $curHz, $maxHz)) | Out-Null
+                }
+            }
+        } catch { }
     }
     $script:HasNvidia  = [bool](@($vcs | Where-Object { $_.Name -match '(?i)NVIDIA' }))
     $script:HasAmdIgpu = [bool](@($vcs | Where-Object { $_.Name -match '(?i)AMD|Radeon' }))
@@ -1595,33 +1639,37 @@ if ($AuditOnly) {
 
 if ($AuditOnly -or $scheme) {
     Write-Log '   AC = verkkovirta (peli/suorituskyky) | DC = akku (viileä ja säästeliäs)' -Color White
-    Write-Log '   AC: boost on aina käytettävissä (Aggressive, boost-politiikka 100 %, EPP 0 %). Minimi 80 % pitää kellot korkealla; core parking -minimi 10 % = kaikkia ytimiä ei pakoteta hereille, joten kone pysyy viileämpänä ja boost kestää pidempään. Akulla minimi 5 %.' -Color DarkGray
+    Write-Log '   AC: boost on aina käytettävissä (Aggressive, boost-politiikka 100 %, EPP 25 %, max 100 %). Minimi 5 %: lepo-ytimet laskevat kelloja ja menevät C-tiloihin, joten kone viilenee ja boost lähtee heti kuormasta. Core parking on AC:lla pois (100 %): ytimiä ei parkkeerata -> ei parkkeerauksen herätysviivettä (ei mikronykimistä). Akulla minimi 5 %, boost Efficient Aggressive, core parking -minimi 10 %.' -Color DarkGray
     Write-Log '   HUOM: Windows tuntee vain 0-100 %:n prosenttiasetukset; "150 %" ei ole asetus vaan boost-kello yli perusnopeuden (4.3 -> 5.0 GHz = n. 116 %).' -Color DarkGray
 
-    # Prosessori: AC-minimi 80 % (käyttäjän toive): kellot pysyvät korkealla ja boost
-    # lähtee heti, kun kuormaa tulee. Akulla minimi 5 % (viileä lepo).
-    # PERFBOOSTMODE: 2 = Aggressive (AC), 4 = Efficient Aggressive (DC).
+    # Prosessori (AC): boost on aina käytettävissä, mutta lepo-ytimet saavat viilentyä.
+    # Minimi 5 % = AMD:n/Windowsin oletus: lepo-ytimet laskevat kelloja ja menevät
+    # C-tiloihin (viileä, hiljainen), ja boost lähtee heti kuormasta. 80 %:n minimi
+    # olisi kova kellotaajuuslattia myös levossa -> lämpö ja tuulettimet nousevat.
+    # PERFBOOSTMODE: 2 = Aggressive (AC), 4 = Efficient Aggressive (DC). Aggressive ei
+    # pakota ytimiä korkealle, se vain sallii maksimiboostin kuormassa.
     # PERFBOOSTPOL = 100 %: kuinka paljon kelloa saa nostaa yli perusnopeuden (AC).
-    # PERFEPP = 0 %: energiatehokkuuspyyntö minimiin -> korkeimmat kellot (AC). Tämä oli
-    # puuttuva pala: pelkkä boost-tila ei riitä, jos EPP/boost-politiikka jarruttavat.
-    # CPMINCORES: 10 % = vähintään n. 1 ydin hereillä, muut saavat parkkiintua. EI 100 %:
-    # kaikkia ytimiä ei pakoteta hereille -> kone pysyy viileämpänä ja boost kestää pidempään.
-    Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '893dee8e-2bef-41e0-89c6-b55d0929964c' -AC 80 -DC 5 `
-        -Label 'Prosessorin vähimmäistila' -Why 'AC: 80 % (kellot korkealla, boost heti; hieman korkeampi idle-kulutus), akku: 5 % (viileä lepo).'
+    # PERFEPP = 25 %: suorituskyky etusijalla, mutta ei EPP 0 %:n korkeaa idle-kulutusta.
+    # CPMINCORES (AC) = 100 %: core parking pois päältä. Ytimiä ei parkkeerata, joten
+    # niiden herättäminen ei aiheuta kymmenien millisekuntien viivettä (mikronykiminen).
+    # Parkkeeraamaton lepo-ydin kuluttaa silti vähän (C-tilat hoitavat viilennyksen).
+    # Akulla CPMINCORES = 10 %: parkkeeraus säästää akkua.
+    Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '893dee8e-2bef-41e0-89c6-b55d0929964c' -AC 5 -DC 5 `
+        -Label 'Prosessorin vähimmäistila' -Why 'AC ja akku: 5 % = lepo-ytimet laskevat kelloja (viileä), boost lähtee heti kuormasta. Ei 80 %:n kellolattiaa.'
     Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting 'bc5038f7-23e0-4960-96da-33abaf5935ec' -AC 100 -DC 100 `
         -Label 'Prosessorin enimmäistila' -Why '100 %: molemmilla, jotta suorituskykyä ei rajoiteta.'
     Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting 'be337238-0d82-4146-a960-4f3749d470c7' -AC 2 -DC 4 `
         -Label 'Boost-tila (PERFBOOSTMODE)' -Why 'AC: Aggressive (2), akku: Efficient Aggressive (4).'
     Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '45bcc044-d885-43e2-8605-ee0ec6e96b59' -AC 100 -DC 60 `
         -Label 'Boost-politiikka (PERFBOOSTPOL, %)' -Why 'AC: 100 % (max boost), akku: 60 % (viileä).'
-    Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '36687f9e-e3a5-4dbf-b1dc-15eb381c6863' -AC 0 -DC 50 `
-        -Label 'Energiatehokkuuspyyntö (PERFEPP, %)' -Why 'AC: 0 % = suorituskyky edellä, akku: 50 % = tasapaino.'
+    Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '36687f9e-e3a5-4dbf-b1dc-15eb381c6863' -AC 25 -DC 50 `
+        -Label 'Energiatehokkuuspyyntö (PERFEPP, %)' -Why 'AC: 25 % = suorituskyky etusijalla, mutta lepo-ytimet saavat laskea kelloja (viileämpi kuin 0 %), akku: 50 % = tasapaino.'
     Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '75b0ae3f-bce0-45a7-8c89-c9611c25e100' -AC 0 -DC 0 `
         -Label 'Enimmäistaajuus (PROCFREQMAX)' -Why '0 = ei taajuuskattoa (Windowsin oletus).'
     Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '5d76a2ca-e8c0-402f-a133-2158492d58ad' -AC 0 -DC 0 `
         -Label 'Prosessorin lepotila (IDLEDISABLE)' -Why '0 = C-tilat käytössä (viileä lepo, ei estä boostia; PLATINUM käyttää samaa).'
-    Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '0cc5b647-c1df-4637-891a-dec35c318583' -AC 10 -DC 10 `
-        -Label 'Core parking -minimiydinmäärä' -Why 'AC ja akku: 10 % = vähintään n. 1 ydin hereillä, muut saavat parkkiintua. Kaikkia ytimiä EI pakoteta päälle -> viileämpi kone ja boost kestää pidempään.'
+    Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '0cc5b647-c1df-4637-891a-dec35c318583' -AC 100 -DC 10 `
+        -Label 'Core parking -minimiydinmäärä' -Why 'AC: 100 % = core parking pois (ytimiä ei parkkeerata -> ei herätysviivettä eikä mikronykimistä; lepo-ytimet viilenevät silti C-tiloissa). Akku: 10 % = parkkeeraus säästää akkua.'
     Set-PowerCfgValue -Scheme $scheme -Sub $subProc -Setting '94d3a615-a899-4ac5-ae2b-e4d8f634367f' -AC 1 -DC 0 `
         -Label 'Jäähdytyskäytäntö' -Why 'AC: Active (tuuletin ensin, ei throttlaa), akku: Passive (hiljainen).'
 
@@ -1664,16 +1712,16 @@ if ($AuditOnly -or $scheme) {
             $scheme, $tMinAc, $tMinDc, $tBoostAc, $tBoostDc, $tPolAc, $tPolDc, $tEppAc, $tEppDc, $tMaxAc, $tMaxDc, $tCpAc, $tCpDc) -Color White
         $boostWarn = @()
         if ($null -eq $chkMin.AC -or $null -eq $chkBoost.AC -or $null -eq $chkMax.AC -or $null -eq $chkPol.AC -or $null -eq $chkEpp.AC) { $boostWarn += "Prosessori- ja boost-asetuksia ei saatu luettua takaisin" }
-        if ($null -ne $chkMin.AC -and $chkMin.AC -ne 80) { $boostWarn += "Prosessorin vähimmäistila AC ei ole 80 %" }
+        if ($null -ne $chkMin.AC -and $chkMin.AC -ne 5) { $boostWarn += "Prosessorin vähimmäistila AC ei ole 5 %" }
         if ($null -ne $chkBoost.AC -and $chkBoost.AC -ne 2) { $boostWarn += "Boost-tila AC ei ole 2 (Aggressive)" }
         if ($null -ne $chkMax.AC -and $chkMax.AC -lt 100) { $boostWarn += "Prosessorin enimmäistila AC ei ole 100 %" }
         if ($null -ne $chkPol.AC -and $chkPol.AC -lt 95) { $boostWarn += "Boost-politiikka AC ei ole 100 %" }
-        if ($null -ne $chkEpp.AC -and $chkEpp.AC -gt 20) { $boostWarn += "EPP AC on yli 20 %" }
-        if ($null -ne $chkCp.AC -and $chkCp.AC -ge 100) { $boostWarn += "Core parking AC on 100 % (kaikki ytimet pakotettu hereille)" }
+        if ($null -ne $chkEpp.AC -and $chkEpp.AC -gt 35) { $boostWarn += "EPP AC on yli 35 %" }
+        if ($null -ne $chkCp.AC -and $chkCp.AC -lt 100) { $boostWarn += "Core parking AC ei ole 100 % (ytimiä parkkeerataan -> herätysviive)" }
         if ($boostWarn.Count -gt 0) {
             Write-Log ("   ==> HUOM: " + ($boostWarn -join '; ') + ". Aja skripti uudelleen verkkovirralla tai tarkista OMEN Gaming Hubin suorituskykytila.") -Color Yellow
         } else {
-            Write-Log '   [OK - VALMIS] CPU:n boost-asetukset ovat voimassa (AC: min 80 %, max 100 %, Aggressive, boost-politiikka 100 %, EPP 0 %, core parking -minimi 10 %).' -Color Green
+            Write-Log '   [OK - VALMIS] CPU:n boost-asetukset ovat voimassa (AC: min 5 %, max 100 %, Aggressive, boost-politiikka 100 %, EPP 25 %, core parking 100 % = ei parkkeerausta).' -Color Green
         }
     }
 }
@@ -1691,18 +1739,18 @@ if ($script:IsWin11) {
     # myös overlayyn, jotta Best performance ei jarruta boostia. Vain AC; DC jätetään Windowsille.
     $overlayMaxGuid = 'ded574b5-45a0-4f42-8737-46345c09c238'
     $ovSettings = @(
-        @{ S = '893dee8e-2bef-41e0-89c6-b55d0929964c'; V = 80;  L = 'Vähimmäistila 80 %' }
+        @{ S = '893dee8e-2bef-41e0-89c6-b55d0929964c'; V = 5;   L = 'Vähimmäistila 5 %' }
         @{ S = 'bc5038f7-23e0-4960-96da-33abaf5935ec'; V = 100; L = 'Enimmäistila 100 %' }
         @{ S = 'be337238-0d82-4146-a960-4f3749d470c7'; V = 2;   L = 'Boost-tila Aggressive' }
         @{ S = '45bcc044-d885-43e2-8605-ee0ec6e96b59'; V = 100; L = 'Boost-politiikka 100 %' }
-        @{ S = '36687f9e-e3a5-4dbf-b1dc-15eb381c6863'; V = 0;   L = 'EPP 0 %' }
+        @{ S = '36687f9e-e3a5-4dbf-b1dc-15eb381c6863'; V = 25;  L = 'EPP 25 %' }
         @{ S = '75b0ae3f-bce0-45a7-8c89-c9611c25e100'; V = 0;   L = 'Ei taajuuskattoa' }
         @{ S = '5d76a2ca-e8c0-402f-a133-2158492d58ad'; V = 0;   L = 'C-tilat käytössä' }
-        @{ S = '0cc5b647-c1df-4637-891a-dec35c318583'; V = 10;  L = 'Core parking -minimi 10 %' }
+        @{ S = '0cc5b647-c1df-4637-891a-dec35c318583'; V = 100; L = 'Core parking pois (100 %)' }
         @{ S = '94d3a615-a899-4ac5-ae2b-e4d8f634367f'; V = 1;   L = 'Aktiivinen jäähdytys' }
     )
     if ($AuditOnly) {
-        Write-Log '   [TULISI   ] Best performance -tehotilan (overlay) AC-arvot: min 80 %, max 100 %, boost Aggressive, boost-politiikka 100 %, EPP 0 %, ei taajuuskattoa, C-tilat käytössä, core parking -minimi 10 %, aktiivinen jäähdytys.' -Color DarkGray
+        Write-Log '   [TULISI   ] Best performance -tehotilan (overlay) AC-arvot: min 5 %, max 100 %, boost Aggressive, boost-politiikka 100 %, EPP 25 %, ei taajuuskattoa, C-tilat käytössä, core parking pois (100 %), aktiivinen jäähdytys.' -Color DarkGray
     } elseif (-not ($script:Backups -contains $script:PowerSchemesReg)) {
         Write-Log '   [HUOM] PowerSchemes-varmuuskopio puuttuu: Best performance -overlayn arvoja ei muuteta (perussuunnitelma toimii).' -Color Yellow
     } else {
@@ -1727,7 +1775,7 @@ if ($script:IsWin11) {
         }
         if ($ovChanged -gt 0) { $script:Changed += $ovChanged }
         if ($ovOk -eq $ovSettings.Count) {
-            Write-Log ("   [OK - VALMIS] Best performance -tehotilan (overlay) AC-arvot: {0}/{1} voimassa (min 80 %, boost Aggressive, boost-politiikka 100 %, EPP 0 %, core parking 10 %)." -f $ovOk, $ovSettings.Count) -Color Green
+            Write-Log ("   [OK - VALMIS] Best performance -tehotilan (overlay) AC-arvot: {0}/{1} voimassa (min 5 %, boost Aggressive, boost-politiikka 100 %, EPP 25 %, core parking 100 %)." -f $ovOk, $ovSettings.Count) -Color Green
         } else {
             Write-Log ("   [HUOM] Best performance -overlayn AC-arvoista {0}/{1} voimassa. Puuttuvat: {2}. Perussuunnitelman arvot ovat silti voimassa, mutta overlay voi peittää osan niistä; aja skripti AC:lla uudelleen." -f $ovOk, $ovSettings.Count, ($ovFail -join ', ')) -Color Yellow
         }
@@ -2468,8 +2516,8 @@ Set-Reg -Path 'HKLM:\SOFTWARE\Microsoft\SQMClient\Windows' -Name 'CEIPEnable' -V
 # 10d. Haku: ei Bing-verkkoehdotuksia, ei Cortanaa, ei hakukorostuksia
 Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' -Name 'BingSearchEnabled' -Value 0 -Type DWord `
     -Why 'Ei Bing-verkkotuloksia Start-valikon hakuun.'
-Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' -Name 'BackgroundAppGlobalToggle' -Value 0 -Type DWord `
-    -Why 'Taustasovellusten pääkytkin pois myös Search-avaimesta (vanha Windows 10/11-yhteensopivuus).'
+Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' -Name 'BackgroundAppGlobalToggle' -Value 1 -Type DWord `
+    -Why 'Taustasovellusten pääkytkin PÄÄLLE (1 = sallittu). Vain turhat sovellukset estetään erikseen kohdassa 10i; vanha arvo 0 esti kaikki.'
 Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' -Name 'CortanaConsent' -Value 0 -Type DWord `
     -Why 'Cortana-pilvi pois.'
 Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings' -Name 'IsDynamicSearchBoxEnabled' -Value 0 -Type DWord `
@@ -2479,6 +2527,7 @@ foreach ($kv in @(
     @{ N = 'ConnectedSearchUseWeb';  V = 0; W = 'Ei verkkotuloksia.' }
     @{ N = 'AllowCloudSearch';       V = 0; W = 'Ei pilvihakua.' }
     @{ N = 'AllowCortana';           V = 0; W = 'Cortana pois.' }
+    @{ N = 'EnableDynamicContentInWSB'; V = 0; W = 'Ei hakukorostuksia/-mainoksia Windows Search -palkkiin.' }
 )) {
     Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search' -Name $kv.N -Value $kv.V -Type DWord -Why $kv.W
 }
@@ -2513,12 +2562,21 @@ Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI' -Name 'Allow
     -Why 'Recall ei tallenna ruudun sisältöä.'
 Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' -Name 'AllowNewsAndInterests' -Value 0 -Type DWord `
     -Why 'Widgets/Uutiset ja kiinnostuksen kohteet pois päältä (ei taustaprosessia tai verkkoliikennettä).'
+Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Chat' -Name 'ChatIcon' -Value 3 -Type DWord `
+    -Why 'Teams/Chat-kuvake pois tehtäväpalkista politiikalla (3 = Disabled). Työ-Teamsia ei poisteta eikä estetä; kuluttaja-Chat ei käynnisty taustalle.'
 
 # 10f. Delivery Optimization: ei P2P-vertaisjakamista (ei ylimääräistä kaistaa/CPU:ta)
 Set-Reg -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config' -Name 'DODownloadMode' -Value 0 -Type DWord `
     -Why 'Päivitykset suoraan Microsoftilta (HTTP), ei vertaisverkosta.'
 Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization' -Name 'DODownloadMode' -Value 0 -Type DWord `
     -Why 'Delivery Optimization -politiikka: ei P2P-vertaisjakamista (sama asia koneenlaajuisesti).'
+
+# 10f2. Laite-metatietojen automaattinen haku pois: Windows ei asenna laitteen kytkemisen
+# yhteydessä kumppanisovelluksia (esim. näyttö-, kuuloke- tai tulostinohjelmistoja) Storesta.
+Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Device Metadata' -Name 'PreventDeviceMetadataFromNetwork' -Value 1 -Type DWord `
+    -Why 'Ei automaattista laitekohtaisten kumppanisovellusten asennusta, kun laite kytketään (vähemmän taustaprosesseja ja yllättäviä asennuksia).'
+Set-Reg -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Device Metadata' -Name 'PreventDeviceMetadataFromNetwork' -Value 1 -Type DWord `
+    -Why 'Sama asetus myös paikallisessa avaimessa: toimii, vaikka Home-versio ohittaisi politiikan.'
 
 # 10g. Selaimet: tausta-ajo ja "startup boost" pois sulkemisen jälkeen.
 # Nämä ovat selainten omia dokumentoituja politiikkoja. Ne eivät muuta selaimen toimintaa
@@ -2545,17 +2603,41 @@ Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serializ
 Set-Reg -Path 'HKCU:\Control Panel\Desktop' -Name 'MenuShowDelay' -Value '0' -Type String `
     -Why 'Valikot avautuvat heti (ei 400 ms viivettä).'
 
-# 10i. Taustasovellukset (UWP/Store) pois kaikilta, myös Microsoftin omilta.
-# Windows 11:ssä ei ole enää yhtä "Background apps" -sivua: asetus on kolmessa paikassa:
-#   1) koneen politiikka LetAppsRunInBackground=2 (Force Deny),
-#   2) käyttäjän pääkytkin GlobalUserDisabled=1 (+ Search\BackgroundAppGlobalToggle=0),
-#   3) jokainen olemassa oleva sovelluskohtainen merkintä (Disabled=1, DisabledByUser=1).
-# HUOM: tämä estää Store-sovellusten taustailmoitukset ja taustasynkronoinnin. Pelit ja
-# selaimet (Win32-ohjelmat) eivät tästä kärsi. Poistettavissa RESTORE.ps1:llä.
-Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy' -Name 'LetAppsRunInBackground' -Value 2 -Type DWord `
-    -Why 'Windows-sovellukset eivät jää taustalle (politiikka; tehoaa Pro/Enterprise-versiossa, Home osittain).'
-Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' -Name 'GlobalUserDisabled' -Value 1 -Type DWord `
-    -Why 'Taustasovellukset pois päältä myös käyttäjätasolla -> vähemmän taustaprosesseja.'
+# 10i. Taustasovellukset: VAIN turhat estetään, tärkeät saavat toimia taustalla.
+# Aiempi versio esti kaikki Store-sovellukset (LetAppsRunInBackground=2, GlobalUserDisabled=1,
+# BackgroundAppGlobalToggle=0). Se oli liian raju: myös hyödylliset sovellukset menettivät
+# taustailmoitukset ja -synkronoinnin. Nyt:
+#   1) globaali kytkin palautetaan sallivaksi (GlobalUserDisabled=0,
+#      Search\BackgroundAppGlobalToggle=1),
+#   2) politiikkaa LetAppsRunInBackground EI aseteta: se piilottaisi sovelluskohtaiset
+#      Taustasovellusten käyttöoikeudet Asetuksista (myös Pro-versiossa). Vanha kaikki
+#      estävä arvo 2 poistetaan, jolloin palataan oletukseen (käyttäjä päättää),
+#   3) jokaiselle estolistan sovellukselle kirjoitetaan sovelluskohtainen
+#      Disabled=1 + DisabledByUser=1 (sama kuin Asetukset > ... > Taustasovellusten
+#      käyttöoikeudet = Never; toimii kaikilla Windows-versioilla),
+#   4) muiden sovellusten Disabled/DisabledByUser-arvot nollataan VAIN, jos vanha kaikki
+#      estävä tila oli päällä (kertaluonteinen siivous). Sen jälkeen käyttäjän omat
+#      valinnat säilyvät eivätkä seuraavat ajot koske niihin.
+# Estolista on Get-BackgroundAppDenyList-funktiossa. Se sisältää vain bloat-/mainos-/
+# turhasovelluksia. Store, Xbox/Game Pass, Kuvat, Kamera, Muistio, Laskin, Turvallisuus,
+# Shell, Start, Haku, kehyspaketit, koodekit, Quick Assist ja työ-Teams EIVÄT ole listalla.
+# Vanha kaikki estävä tila tunnistetaan ENNEN kuin se korjataan. Vain silloin palautetaan
+# kertaalleen ne muut sovellukset, jotka aiempi versio ehti estää. Käyttäjän itse myöhemmin
+# estämiin sovelluksiin ei sen jälkeen enää kosketa.
+$bgaLegacy = $false
+$bgaOldGlobal = Get-RegRaw -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' -Name 'GlobalUserDisabled'
+if ($bgaOldGlobal -and $bgaOldGlobal.Exists -and [int]$bgaOldGlobal.Value -eq 1) { $bgaLegacy = $true }
+$bgaOldPolicy = Get-RegRaw -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy' -Name 'LetAppsRunInBackground'
+if ($bgaOldPolicy -and $bgaOldPolicy.Exists -and [int]$bgaOldPolicy.Value -ne 0) { $bgaLegacy = $true }
+$bgaOldToggle = Get-RegRaw -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' -Name 'BackgroundAppGlobalToggle'
+if ($bgaOldToggle -and $bgaOldToggle.Exists -and [int]$bgaOldToggle.Value -eq 0) { $bgaLegacy = $true }
+# Politiikkaa EI aseteta: jo pelkkä asetettu LetAppsRunInBackground piilottaa sovelluskohtaiset
+# Taustasovellusten käyttöoikeudet Asetuksista (myös Pro). Vanha arvo 2 poistetaan, jolloin
+# palataan oletukseen: käyttäjä päättää Asetuksista.
+Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy' -Name 'LetAppsRunInBackground' -Remove `
+    -Why 'Vanha kaikki estävä taustasovelluspolitiikka pois. Politiikkaa ei aseteta, jotta sovelluskohtaiset käyttöoikeudet näkyvät Asetuksissa; vain estolista estetään sovellusavaimilla.'
+Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' -Name 'GlobalUserDisabled' -Value 0 -Type DWord `
+    -Why 'Globaali taustasovelluskytkin PÄÄLLE (0 = sallittu). Aiempi kaikki estävä arvo 1 poistuu tässä.'
 
 # Valitsee BackgroundAccessApplications-avaimen aliavainten nimet. Palauttaa merkkijonot
 # (tai PSChildName-kentän) siivottuna ja ilman duplikaatteja; tyhjät ja nullit ohitetaan.
@@ -2572,50 +2654,187 @@ function Select-BackgroundAppEntries {
     return $out
 }
 
-# Asettaa jokaiselle BackgroundAccessApplications-aliarvaimelle Disabled=1 ja
-# DisabledByUser=1. Ilman -Keys-listaa aliavaimet rekisteristä (-Keys on testausta varten).
-# Palauttaa käsiteltyjen aliavainten määrän tai -1, jos luku epäonnistui. Virheet viedään
-# OnWarning-kutsulle, jotta ne näkyvät lokissa eivätkä katoa hiljaa.
+# HP:n mainos-/taustaohjelmien tunnistus (Appx-nimi alkaa julkaisijatunnuksella AD2F1837).
+# OMEN Gaming Hub, HP:n pikanäppäimet (Hotkey), System Event Utility, HP PC Hardware
+# Diagnostics ja muut tärkeät HP-sovellukset EIVÄT täsmää tähän. Käytetään sekä debloatissa
+# (Test-BloatAppx) että taustasovellusten estolistassa.
+function Test-HpBloatApp {
+    param([string]$Name)
+    if ([string]::IsNullOrWhiteSpace($Name)) { return $false }
+    if ($Name -notmatch '^AD2F1837\.') { return $false }
+    # Tärkeät HP-sovellukset eivät ole bloatia (varmistus myös taustasovellusten estolistalle).
+    if ($Name -match '(?i)GamingHub|OmenCommandCenter|HPHotkey|HPSystemEventUtility|HPPCHardwareDiagnostics') { return $false }
+    return ($Name -match '(?i)HPSupportAssistant|myHP|HPDocumentation|HPQuickDrop|HPPrivacySettings|HPWelcome|HPAnalytics|HPConnectedDrive|HPPrinterControl|HPSmart|HPSureClick|HPAudioSwitch|HPDisplayControl|HPConnectionOptimizer|HPPowerManager|HPNotices|HPInsights|HPCMS|HPSystemInfo|HPJumpStart|HPConnectedMusic|HPWorkWell|OMENCamera|OMEN.*Camera|HPAIExperienceCenter|HPConnectedPhoto|HPDesktopSupportUtilities|HPEasyClean|HPFileViewer|HPRegistration')
+}
+
+# Palauttaa ne Store-/UWP-sovellukset, joilta tausta-ajo estetään. Vain turhat: uutiset, sää,
+# pelit, mainokset, pois siivottavat/vanhat Microsoft-sovellukset, AI-/Widgets-/puhelinbloat.
+# Tärkeät sovellukset (Store, Xbox/Game Pass, Kuvat, Kamera, Muistio, Laskin, Shell, Haku,
+# Turvallisuus, Quick Assist, työ-Teams, koodekit, kehykset) EIVÄT ole listalla.
+function Get-BackgroundAppDenyList {
+    return @(
+        'Microsoft.BingNews_8wekyb3d8bbwe'
+        'Microsoft.BingWeather_8wekyb3d8bbwe'
+        'Microsoft.BingFinance_8wekyb3d8bbwe'
+        'Microsoft.BingSports_8wekyb3d8bbwe'
+        'Microsoft.BingSearch_8wekyb3d8bbwe'
+        'Microsoft.BingTranslator_8wekyb3d8bbwe'
+        'Microsoft.BingTravel_8wekyb3d8bbwe'
+        'Microsoft.GetHelp_8wekyb3d8bbwe'
+        'Microsoft.Getstarted_8wekyb3d8bbwe'
+        'Microsoft.Microsoft3DViewer_8wekyb3d8bbwe'
+        'Microsoft.MicrosoftOfficeHub_8wekyb3d8bbwe'
+        'Microsoft.MicrosoftSolitaireCollection_8wekyb3d8bbwe'
+        'Microsoft.MixedReality.Portal_8wekyb3d8bbwe'
+        'Microsoft.People_8wekyb3d8bbwe'
+        'Microsoft.SkypeApp_kzf8qxf38zg5c'
+        'Microsoft.WindowsFeedbackHub_8wekyb3d8bbwe'
+        'Microsoft.WindowsMaps_8wekyb3d8bbwe'
+        'Microsoft.ZuneMusic_8wekyb3d8bbwe'
+        'Microsoft.ZuneVideo_8wekyb3d8bbwe'
+        'Microsoft.WindowsAlarms_8wekyb3d8bbwe'
+        'MicrosoftCorporationII.MicrosoftFamily_8wekyb3d8bbwe'
+        'Microsoft.Windows.DevHome_8wekyb3d8bbwe'
+        'Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe'
+        'Microsoft.MicrosoftJournal_8wekyb3d8bbwe'
+        'Microsoft.WindowsSoundRecorder_8wekyb3d8bbwe'
+        'Microsoft.Todos_8wekyb3d8bbwe'
+        'Microsoft.PowerAutomateDesktop_8wekyb3d8bbwe'
+        'MicrosoftTeams_8wekyb3d8bbwe'
+        'Microsoft.XboxApp_8wekyb3d8bbwe'
+        'Microsoft.Copilot_8wekyb3d8bbwe'
+        'Microsoft.Windows.Ai.Copilot.Provider_8wekyb3d8bbwe'
+        'Microsoft.WindowsCopilot_8wekyb3d8bbwe'
+        'Microsoft.Windows.AIHub_8wekyb3d8bbwe'
+        'Microsoft.M365Companions_8wekyb3d8bbwe'
+        'Microsoft.PCManager_8wekyb3d8bbwe'
+        'Microsoft.MicrosoftPCManager_8wekyb3d8bbwe'
+        'Microsoft.StartExperiencesApp_8wekyb3d8bbwe'
+        'Microsoft.WidgetsPlatformRuntime_8wekyb3d8bbwe'
+        'MicrosoftWindows.Client.WebExperience_cw5n1h2txyewy'
+        'Microsoft.Whiteboard_8wekyb3d8bbwe'
+        'Microsoft.NetworkSpeedTest_8wekyb3d8bbwe'
+        'Microsoft.OneConnect_8wekyb3d8bbwe'
+        'Microsoft.OutlookForWindows_8wekyb3d8bbwe'
+        'Microsoft.YourPhone_8wekyb3d8bbwe'
+        'MicrosoftWindows.CrossDevice_cw5n1h2txyewy'
+        'Microsoft.Wallet_8wekyb3d8bbwe'
+        'Microsoft.LinkedIn_8wekyb3d8bbwe'
+        'Clipchamp.Clipchamp_yxz26nhyzhsrt'
+        'Microsoft.WindowsCommunicationsApps_8wekyb3d8bbwe'
+    )
+}
+
+# Onko sovellus estolistalla? Vertaa paketin perhe nimeä (ennen !App-päätettä) kirjainkoosta
+# välittämättä ja tunnistaa lisäksi HP:n mainossovellukset. Tyhjä tai tuntematon nimi -> $false
+# (turvallinen oletus: sovellusta EI estetä).
+function Test-BackgroundAppDenied {
+    param([string]$Name, [AllowEmptyCollection()][string[]]$DenyList = @())
+    if ([string]::IsNullOrWhiteSpace($Name)) { return $false }
+    $base = ($Name -split '!')[0].Trim()
+    if ([string]::IsNullOrWhiteSpace($base)) { return $false }
+    foreach ($d in @($DenyList)) {
+        if (-not [string]::IsNullOrWhiteSpace($d) -and $base -ieq $d.Trim()) { return $true }
+    }
+    return (Test-HpBloatApp $base)
+}
+
+# Asettaa taustasovellusten tilan. Estää DenyListin sovellukset (Disabled=1, DisabledByUser=1)
+# ja palauttaa muut - jos ne olivat estettyinä - sallituiksi (0/0) VAIN -ResetNonDenied-lipulla
+# (kertaluonteinen siivous vanhasta kaikki estävästä tilasta). Ilman lippua käyttäjän omat
+# valinnat säilyvät. Puuttuvat estettävät avaimet luodaan, jos EnsureDenyKeys on annettu.
+# Ilman -Keys-listaa aliavaimet luetaan rekisteristä (-Keys on testausta varten). Palauttaa
+# objektin: Blocked, Allowed, Created, Errors, ReadFailed. Virheet viedään myös OnWarning-
+# kutsulle, jotta ne näkyvät lokissa eivätkä katoa hiljaa.
 function Set-BackgroundAppState {
     param(
         [Parameter(Mandatory)][string]$Root,
+        [AllowEmptyCollection()][string[]]$DenyList = @(),
         [AllowEmptyCollection()][object[]]$Keys = $null,
+        [switch]$EnsureDenyKeys,
+        [switch]$ResetNonDenied,
         [scriptblock]$OnWarning = $null
     )
+    $stats = [pscustomobject]@{ Blocked = 0; Allowed = 0; Created = 0; Errors = 0; ReadFailed = $false }
     if ($null -eq $Keys) {
-        if (-not (Test-Path -LiteralPath $Root)) { return 0 }
-        try {
-            $Keys = @(Get-ChildItem -LiteralPath $Root -ErrorAction Stop)
-        } catch {
-            if ($OnWarning) { & $OnWarning ("Taustasovellusavainten luku epäonnistui: {0}" -f $_.Exception.Message) }
-            return -1
+        $Keys = @()
+        if (Test-Path -LiteralPath $Root) {
+            try {
+                $Keys = @(Get-ChildItem -LiteralPath $Root -ErrorAction Stop)
+            } catch {
+                $stats.ReadFailed = $true
+                if ($OnWarning) { & $OnWarning ("Taustasovellusavainten luku epäonnistui: {0}" -f $_.Exception.Message) }
+            }
         }
     }
-    $count = 0
+    $seen = New-Object System.Collections.Generic.List[string]
     foreach ($name in @(Select-BackgroundAppEntries -Keys @($Keys))) {
+        $seen.Add((($name -split '!')[0]).ToLowerInvariant()) | Out-Null
         $path = "$Root\$name"
         try {
-            Set-Reg -Path $path -Name 'Disabled' -Value 1 -Type DWord `
-                -Why "Taustasovellus $name pois päältä (sovelluskohtainen asetus)."
-            Set-Reg -Path $path -Name 'DisabledByUser' -Value 1 -Type DWord `
-                -Why "Taustasovellus $name pois päältä (käyttäjän valinta)."
-            $count++
+            if (Test-BackgroundAppDenied -Name $name -DenyList $DenyList) {
+                Set-Reg -Path $path -Name 'Disabled' -Value 1 -Type DWord `
+                    -Why "Taustasovellus $name pois päältä (estolista: turha tausta-ajo)."
+                Set-Reg -Path $path -Name 'DisabledByUser' -Value 1 -Type DWord `
+                    -Why "Taustasovellus $name pois päältä (käyttäjän valinta)."
+                $stats.Blocked++
+            } elseif ($ResetNonDenied) {
+                $wasDisabled = $false
+                foreach ($vn in @('Disabled', 'DisabledByUser')) {
+                    $cur = Get-RegRaw -Path $path -Name $vn
+                    if ($cur -and $cur.Exists -and [int]$cur.Value -ne 0) { $wasDisabled = $true }
+                }
+                if ($wasDisabled) {
+                    Set-Reg -Path $path -Name 'Disabled' -Value 0 -Type DWord `
+                        -Why "Taustasovellus $name sallitaan taas (ei ole estolistalla; aiempi kaikki estävä säätö pois)."
+                    Set-Reg -Path $path -Name 'DisabledByUser' -Value 0 -Type DWord `
+                        -Why "Taustasovellus $name sallitaan taas (käyttäjä voi estää sen itse Asetuksista)."
+                    $stats.Allowed++
+                }
+            }
         } catch {
+            $stats.Errors++
             if ($OnWarning) { & $OnWarning ("Taustasovelluksen {0} asetus epäonnistui: {1}" -f $name, $_.Exception.Message) }
         }
     }
-    return $count
+    if ($EnsureDenyKeys) {
+        foreach ($pfn in @($DenyList)) {
+            if ([string]::IsNullOrWhiteSpace($pfn)) { continue }
+            $key = $pfn.Trim()
+            if ($seen.Contains($key.ToLowerInvariant())) { continue }
+            $path = "$Root\$key"
+            try {
+                Set-Reg -Path $path -Name 'Disabled' -Value 1 -Type DWord `
+                    -Why "Taustasovellus $key estetty (estolista; sovellusavain luotu valmiiksi)."
+                Set-Reg -Path $path -Name 'DisabledByUser' -Value 1 -Type DWord `
+                    -Why "Taustasovellus $key estetty (käyttäjän valinta)."
+                $stats.Created++
+            } catch {
+                $stats.Errors++
+                if ($OnWarning) { & $OnWarning ("Taustasovelluksen {0} eston kirjoitus epäonnistui: {1}" -f $key, $_.Exception.Message) }
+            }
+        }
+    }
+    return $stats
 }
 
 $bgaRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications'
 $bgaWarn = { param([string]$Msg) Write-Log ("   [HUOM] {0}" -f $Msg) -Color Yellow }
-$bgaCount = Set-BackgroundAppState -Root $bgaRoot -OnWarning $bgaWarn
-if ($bgaCount -gt 0) {
-    Write-Log ("   [OK] {0} taustasovelluksen sovelluskohtaiset asetukset käsiteltiin (Disabled=1, DisabledByUser=1)." -f $bgaCount) -Color DarkGray
-} elseif ($bgaCount -eq 0) {
-    Write-Log '   [HUOM] BackgroundAccessApplications-aliavaimia ei löytynyt: pääkytkin (GlobalUserDisabled=1) ja politiikka (LetAppsRunInBackground=2) hoitavat eston (Home-versiossa politiikka ei tehoa).' -Color DarkGray
+$bgaDeny = @(Get-BackgroundAppDenyList)
+# Estot vain sovelluskohtaisilla avaimilla: toimii Home- ja Pro-versioissa eikä piilota
+# Asetusten Taustasovellusten käyttöoikeuksia. Non-denied sovellukset palautetaan vain, jos
+# vanha kaikki estävä tila oli päällä ($bgaLegacy); muuten käyttäjän omat valinnat säilyvät.
+$bgaStats = Set-BackgroundAppState -Root $bgaRoot -DenyList $bgaDeny -EnsureDenyKeys -ResetNonDenied:$bgaLegacy -OnWarning $bgaWarn
+if ($AuditOnly -and ($bgaStats.Blocked -gt 0 -or $bgaStats.Created -gt 0 -or $bgaStats.Allowed -gt 0)) {
+    Write-Log ("   [TULISI   ] Taustasovellukset: {0} estolistan sovellusta estettäisiin ({1} avain luotaisiin valmiiksi), {2} aiemmin estetty palautettaisiin sallituksi (ei estolistalla), {3} virhettä." -f $bgaStats.Blocked, $bgaStats.Created, $bgaStats.Allowed, $bgaStats.Errors) -Color DarkGray
+} elseif ($bgaStats.Blocked -gt 0 -or $bgaStats.Created -gt 0) {
+    Write-Log ("   [OK] Taustasovellukset: {0} estolistan sovellusta estetty ({1} avainta luotu valmiiksi), {2} aiemmin estettyä palautettu sallituksi (ei estolistalla), {3} virhettä." -f $bgaStats.Blocked, $bgaStats.Created, $bgaStats.Allowed, $bgaStats.Errors) -Color DarkGray
+} elseif ($bgaStats.Allowed -gt 0) {
+    Write-Log ("   [OK] Taustasovellukset: {0} aiemmin estettyä sovellusta palautettu sallituksi (ei estolistalla). Estolistan sovelluksia ei ollut tällä koneella." -f $bgaStats.Allowed) -Color DarkGray
+} elseif ($bgaStats.Errors -gt 0 -or $bgaStats.ReadFailed) {
+    Write-Log '   [HUOM] Taustasovellusasetusten käsittelyssä oli virheitä. Tarkista Asetukset > Sovellukset > Asennetut sovellukset > sovellus > ... > Lisäasetukset > Taustasovellusten käyttöoikeudet.' -Color Yellow
 } else {
-    Write-Log '   [HUOM] Taustasovellusavainten käsittely epäonnistui. Tarkista Asetukset > Sovellukset > Asennetut sovellukset -sivun Taustasovellusten käyttöoikeudet.' -Color Yellow
+    Write-Log '   [OK] Taustasovellukset: ei estettäviä tai palautettavia sovellusavaimia. Globaali kytkin on salliva; estolista on kirjoitettu valmiiksi sovellusavaimiksi.' -Color DarkGray
 }
 
 # 10j. Suorituskykyasetukset (System Properties > Performance, "system.cpl"): paras suorituskyky.
@@ -2625,6 +2844,8 @@ Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEf
     -Why 'Suorituskykyasetukset: paras suorituskyky (animaatiot ja varjot pois; vaatii uloskirjautumisen).'
 Set-Reg -Path 'HKCU:\Control Panel\Desktop\WindowMetrics' -Name 'MinAnimate' -Value '0' -Type String `
     -Why 'Ikkunoiden pienennys-/suurennusanimaatio pois.'
+Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name 'EnableTransparency' -Value 0 -Type DWord `
+    -Why 'Läpinäkyvyystehosteet pois: hieman kevyempi työpöytä (sama linja kuin paras suorituskyky).'
 
 # ==========================================================================================
 # 11.  ESIASENNETUT TURHAOHJELMAT (debloat)
@@ -2702,12 +2923,9 @@ function Test-BloatAppx {
     # Huom: MicrosoftWindows.CrossDevice on puhelin/Phone Link -tausta (CrossDeviceService.exe).
     # Koska Your Phone poistetaan, myös Cross Device poistetaan; puhelinintegrointi ei silloin
     # toimi. Paketin voi asentaa takaisin Microsoft Storesta.
-    # HP:n omat mainos-/tuki-/taustasovellukset (Appx-nimi alkaa HP:n julkaisijatunnuksella
-    # AD2F1837). OMEN Gaming Hub, HP:n pikanäppäimet (Hotkey), System Event Utility ja
-    # HP PC Hardware Diagnostics jäävät.
-    if ($Name -match '^AD2F1837\.' -and $Name -match '(?i)HPSupportAssistant|myHP|HPDocumentation|HPQuickDrop|HPPrivacySettings|HPWelcome|HPAnalytics|HPConnectedDrive|HPPrinterControl|HPSmart|HPSureClick|HPAudioSwitch|HPDisplayControl|HPConnectionOptimizer|HPPowerManager|HPNotices|HPInsights|HPCMS|HPSystemInfo|HPJumpStart|HPConnectedMusic|HPWorkWell|OMENCamera|OMEN.*Camera|HPAIExperienceCenter|HPConnectedPhoto|HPDesktopSupportUtilities|HPEasyClean|HPFileViewer|HPRegistration') {
-        return $true
-    }
+    # HP:n omat mainos-/tuki-/taustasovellukset (Test-HpBloatApp). OMEN Gaming Hub, HP:n
+    # pikanäppäimet (Hotkey), System Event Utility ja HP PC Hardware Diagnostics jäävät.
+    if (Test-HpBloatApp $Name) { return $true }
     # Kokeiluturvaohjelmat (Appx)
     if ($Name -match '^(McAfee|Norton)\.') { return $true }
     return $false
@@ -2927,6 +3145,7 @@ if ($KeepServices) {
         'SCPolicySvc'      = 'Älykortin käytäntö.'
         'PhoneSvc'         = 'Puhelinpalvelu.'
         'TapiSrv'          = 'Puhelin-API.'
+        'SmsRouter'        = 'SMS-reititys (mobiililaajakaista). Ei tarvita Wi-Fi-/Ethernet-koneessa.'
         'SEMgrSvc'         = 'Maksut / NFC.'
         'WalletService'    = 'Lompakko.'
         'wisvc'            = 'Windows Insider -palvelu.'
@@ -3024,6 +3243,9 @@ if ($KeepTasks) {
         '\Microsoft\Windows\Sustainability\SustainabilityTelemetry'                      = 'Kestävyys-/energiatietojen telemetria.'
         '\Microsoft\Windows\Sysmain\ResPriStaticDbSync'                                   = 'SysMainin tietokannan synkronointi (SysMain on jo pois).'
         '\Microsoft\Windows\Sysmain\WsSwapAssessmentTask'                                 = 'SysMainin työmuistin arviointi (SysMain on jo pois).'
+        '\Microsoft\Windows\Device Setup\Metadata Refresh'                              = 'Laite-metatietojen haku (kumppanisovellusten automaattiasennus on jo estetty politiikalla).'
+        '\Microsoft\Windows\Diagnosis\Scheduled'                                         = 'Ajastettu vianmääritys.'
+        '\Microsoft\Windows\WDI\ResolutionHost'                                          = 'WDI-ongelmanratkaisun taustatehtävä.'
     }
     # 13b. NVIDIA:n telemetriatehtävät (NvTmRep/NvTmMon/NvTmCR) vain vanhemmilla ajureilla.
     # Uusissa NVIDIA App -ajureissa niitä ei ole; päivitys- ja profiilitehtäviin
@@ -3395,7 +3617,7 @@ Write-Host ''
 Write-Host '  JATKOTOIMENPITEET (käsin, 2 minuuttia):' -ForegroundColor Cyan
 Write-Host '   1. Käynnistä kone uudelleen (HAGS, VBS, Fullscreen Optimizations, verkkokorttiasetukset ja Fast Startup tarvitsevat sen).' -ForegroundColor Gray
 Write-Host '   2. Pelaa verkkovirralla ja aseta OMEN Gaming Hubista suorituskykytila (Performance) pelien ajaksi.' -ForegroundColor Gray
-Write-Host '   2b. Virransuunnitelma: HP Victus Ultimate (AC: boost Aggressive, boost-politiikka 100 %, EPP 0 %, minimi 80 %, core parking -minimi 10 %) + Asetukset > Virta ja akku > Tehotila: Best performance. NPU: tarkista Tehtävänhallinta > Suorituskyky > NPU0; jos puuttuu, asenna AMD NPU -ajuri (Windows Update > Valinnaiset päivitykset tai HP).' -ForegroundColor Gray
+Write-Host '   2b. Virransuunnitelma: HP Victus Ultimate (AC: min 5 %, max 100 %, boost Aggressive, boost-politiikka 100 %, EPP 25 %, core parking pois/100 %) + Asetukset > Virta ja akku > Tehotila: Best performance, Energy Saver pois. NPU: tarkista Tehtävänhallinta > Suorituskyky > NPU0; jos puuttuu, asenna AMD NPU -ajuri (Windows Update > Valinnaiset päivitykset tai HP).' -ForegroundColor Gray
 Write-Host '   2c. RTX 5050: NVIDIA Control Panel > 3D-asetukset > Virranhallintatila = Suosi enimmäissuorituskykyä; Low Latency Mode = On (kilpapelit Ultra). OMEN Gaming Hub: GPU-tila Discrete/MUX jos tarjolla. Peli täydellä polulla: -BoostGameExe "C:\Games\...\peli.exe" (asettaa myös GpuPreference=2).' -ForegroundColor Gray
 Write-Host '   2d. Näyttö ja NVIDIA App: Asetukset > Näyttö > Lisäasetukset > valitse suurin virkistystaajuus (esim. 144 Hz). NVIDIA App: Instant Replay / ShadowPlay pois, jos et käytä (vie GPU-tehoa).' -ForegroundColor Gray
 Write-Host '   2e. Tuulettimet: MSI Afterburner säätää vain GPU:n tuuletinta. HP:n CPU-/järjestelmätuuletinta varten Ohman.exe (ladattu kansioon %LOCALAPPDATA%\Programs\Ohman, SHA-256 vahvistettu): aja järjestelmänvalvojana, valitse Max tai käyrä. Älä käytä OMEN Gaming Hubin tuuletinohjausta samaan aikaan. Vaihtoehto: OmenCore.' -ForegroundColor Gray
@@ -3416,9 +3638,9 @@ Write-Host '   - NPU: ei ylikelloteta eikä BIOS:ia muuteta. xrt-smi performance
 Write-Host '   - BIOS-alivoltus ja RAM:n lisäys: käsin (ei skriptattavissa).' -ForegroundColor Gray
 Write-Host '   - BIOS: ei XMP/EXPO-asetusta eikä muistin taajuuden säätöä. HP Victus BIOSissa niitä ei ole; muisti käy JEDEC-profiililla. Tuuletinohjausta ei pakoteta BIOSiin: Ohman on erillinen kolmannen osapuolen sovellus, joka ladataan vain käyttäjän kansioon eikä käynnistetä automaattisesti.' -ForegroundColor Gray
 Write-Host '   - OneDrive poistettiin, mutta sen henkilökohtaisia tiedostoja ei poistettu. Poistetut sovellukset eivät palaudu RESTORE.ps1:llä.' -ForegroundColor Gray
-Write-Host '   - TIETOISET VALINNAT: AC-minimi 80 % nostaa idle-kulutusta hieman; core parking -minimi 10 % (kaikkia ytimiä ei pakoteta hereille) pitää koneen viileämpänä ja boostin pidempään; SvcHost-ryhmitys (8 GB) vähentää prosesseja mutta heikentää palveluiden eristystä. Kaikki palautuvat RESTORE.ps1:llä.' -ForegroundColor Gray
+Write-Host '   - TIETOISET VALINNAT: AC-minimi 5 % ja EPP 25 % antavat lepo-ydinten viilentyä, mutta boost on aina käytettävissä (Aggressive, boost-politiikka 100 %, max 100 %, ei taajuuskattoa). Core parking on AC:lla pois (100 %): ytimiä ei parkkeerata, joten herätysviive ei aiheuta mikronykimistä; akulla parking -minimi 10 %. Best performance -overlay saa samat arvot. SvcHost-ryhmitys (8 GB) vähentää prosesseja mutta heikentää palveluiden eristystä. Kaikki palautuvat RESTORE.ps1:llä.' -ForegroundColor Gray
 Write-Host '   - Puhelinintegrointi (Phone Link / Cross Device) poistettiin taustaprosessina; puhelintoiminnot eivät toimi, kunnes asennat Cross Devicen takaisin Storesta (Windows Update voi myös palauttaa sen). Poistetut sovellukset eivät palaudu RESTORE.ps1:llä.' -ForegroundColor Gray
-Write-Host '   - Taustasovellukset (UWP/Store) on estetty kaikilta, myös Microsoftin omilta: Store-sovellusten taustailmoitukset ja taustasynkronointi lakkaavat. Työpöytäohjelmat (pelit, selaimet) eivät tästä kärsi; selainten tausta-ajo estetään erikseen niiden omilla politiikoilla. Käynnistys-sovellukset (Asetukset > Sovellukset > Käynnistys) käydään läpi käsin, koska listalla on myös ajureita ja oma fan-control-sovellus.' -ForegroundColor Gray
+Write-Host '   - Taustasovellukset: vain turhat estetään (Bing-uutiset/-sää, Get Help, Feedback Hub, Solitaire, Your Phone, Copilot, Widgets, AI Hub, vanha Xbox-sovellus, HP-mainossovellukset...). Globaali kytkin on salliva; Store, Xbox/Game Pass, Kuvat, Kamera, Muistio, Laskin, Shell, Haku, Turvallisuus ja muut tärkeät toimivat taustalla. Aiemman version kaikki estävä säätö puretaan tässä ajossa. Estolista on koodissa Get-BackgroundAppDenyList ja selitetty README:ssä. Selainten tausta-ajo estetään erikseen niiden omilla politiikoilla; käynnistys-sovellukset (Asetukset > Sovellukset > Käynnistys) käydään läpi käsin, koska listalla on myös ajureita, HP:n pikanäppäimiä ja oma fan-control-sovellus.' -ForegroundColor Gray
 Write-Host '   - Suorituskykyasetukset (paras suorituskyky, system.cpl) poistavat animaatiot ja varjot: käyttöliittymä on nopeampi, mutta teksti voi näyttää karheammalta, kunnes "Sileät näytön reunat" palautetaan Suorituskykyasetuksista. Palautuu RESTORE.ps1:llä.' -ForegroundColor Gray
 Write-Host '   - Ohman (tuuletinohjaus) ladataan käyttäjän kansioon eikä sitä käynnistetä automaattisesti; se on kolmannen osapuolen sovellus (ei HP:n virallinen). Älä käytä OMEN Gaming Hubin tuuletinohjausta samaan aikaan. RESTORE.ps1 ei poista ladattua Ohman.exe-tiedostoa.' -ForegroundColor Gray
 Write-Host '   - Sijaintipalvelu (lfsvc) ja aikavyöhykkeen automaattipäivitys (Tzautoupdate) ovat pois: automaattinen aikavyöhyke ja sijaintia pyytävät sovellukset eivät toimi. Paikallinen AI-säntä (WSAIFabricSvc) on pois: Copilot-, Recall- ja Click to Do -toiminnot eivät toimi (selaimen Copilot toimii yhä). InventorySvc, whesvc ja wuqisvc (yhteensopivuus-, diagnostiikka- ja käyttötietokeruu; whesvc hoitaa myös energiansäästöautomaation) ovat pois. Virheraportointi on pois (ei automaattisia kaatumisraportteja); OneSettings-politiikka voi estää joidenkin osien dynaamisen konfiguraation (Pro/Enterprise). RESTORE.ps1 palauttaa nämä.' -ForegroundColor Gray

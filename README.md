@@ -54,13 +54,15 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
      "HP Victus Ultimate" poistetaan automaattisesti ja tilalle luodaan oikeanlainen. Muilla
      koneilla pohja on High Performance. Jos luonti tai aktivointi ei onnistu, asetukset
      tehdään nykyiseen suunnitelmaan; koko `PowerSchemes`-avain varmuuskopioidaan `.reg`-tiedostoon.
-   - Verkkovirralla (AC): prosessori **80–100 %** (minimi 80 %: kellot pysyvät korkealla ja
-     boost lähtee heti kuormasta; hieman korkeampi idle-kulutus ja lämpö),
+   - Verkkovirralla (AC): prosessori **5–100 %** (minimi 5 %: lepo-ytimet laskevat kelloja ja
+     menevät C-tiloihin, joten kone viilenee ja tuulettimet pysyvät hiljaisempina),
      **boost-tila Aggressive (2)** = boost on aina käytettävissä kuormassa,
-     **boost-politiikka 100 %** (`PERFBOOSTPOL`), **EPP 0 %** (`PERFEPP`, suorituskyky edellä),
-     ei taajuuskattoa (`PROCFREQMAX=0`), C-tilat käytössä (`IDLEDISABLE=0`), **core parking
-     -minimi 10 %** (kaikkia ytimiä ei pakoteta hereille: vähintään n. 1 ydin hereillä, muut
-     saavat parkkiintua -> viileämpi kone ja boost kestää pidempään), jäähdytys aktiivinen,
+     **boost-politiikka 100 %** (`PERFBOOSTPOL`), **EPP 25 %** (`PERFEPP`: suorituskyky
+     etusijalla, mutta ei EPP 0 %:n korkeaa idle-kulutusta), ei taajuuskattoa
+     (`PROCFREQMAX=0`), C-tilat käytössä (`IDLEDISABLE=0`), **core parking pois
+     (`CPMINCORES=100 %`)**: ytimiä ei parkkeerata, joten niiden herättäminen ei aiheuta
+     kymmenien millisekuntien viivettä eikä mikronykimistä; parkkeeraamaton lepo-ydin
+     kuluttaa silti vähän, koska C-tilat hoitavat viilennyksen. Jäähdytys aktiivinen,
      PCIe-ASPM pois, kiintolevy ei sammu,
      USB-valikoiva keskeytys pois, näyttö 10 min, lepo 30 min, langaton maksimiteho.
      **"150 %" ei ole Windowsin asetus:** prosenttiasetukset ovat 0–100 %, ja kellon nousu
@@ -83,20 +85,21 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
    - **Best performance -tehotilan (overlay) AC-arvot (kohta 4c):** Windowsin tehotila on
      oma piilotettu suunnitelmansa (`ded574b5-...`), jonka arvot **ohittavat** perussuunnitelman
      (Windowsin oletus EPP overlaylle on AC:lla n. 33 %). Siksi samat AC-arvot kirjoitetaan
-     myös overlayyn: min 80 %, max 100 %, boost Aggressive, boost-politiikka 100 %, EPP 0 %,
-     ei taajuuskattoa, C-tilat käytössä, core parking -minimi 10 % (ytimiä saa parkkiin),
+     myös overlayyn: min 5 %, max 100 %, boost Aggressive, boost-politiikka 100 %, EPP 25 %,
+     ei taajuuskattoa, C-tilat käytössä, core parking pois (100 %; ytimiä ei parkkeerata),
      aktiivinen jäähdytys. Vain AC;
      akun arvoja ei muuteta. Kirjoitus tehdään vain, jos `PowerSchemes`-varmuuskopio onnistui;
      arvot luetaan takaisin rekisteristä ja tulos raportoidaan (`[OK - VALMIS]` / `[HUOM]`).
      `RESTORE.ps1` palauttaa koko `PowerSchemes`-avaimen ja lisäksi overlayn AC-arvot
      arvotasolla: ennen skriptiä olleet arvot palautetaan ja skriptin luomat uudet arvot
      poistetaan (kohta 5f).
-   - **PLATINUM-skriptistä otettu oppi:** High Performance ei toimi kunnolla Modern Standby
-     -koneissa, joten käytetään Balanced-pohjaa. Lisäksi AMD:n PPM-ajurin C-tila-estot
+   - **PLATINUM/Platinum+ -skriptistä otettu oppi:** High Performance ei toimi kunnolla Modern
+     Standby -koneissa, joten käytetään Balanced-pohjaa. Lisäksi AMD:n PPM-ajurin C-tila-estot
      (`DisableCstates`, `DisableCc6`, `DisableDfCstates`) poistetaan ja C-tilat pidetään
-     käytössä (`IDLEDISABLE=0`). Core parking -minimi on 10 % (AC ja DC): AC:lla boost on
-     aina käytettävissä, mutta kaikkia ytimiä ei pakoteta hereille. `TARKISTUS`-rivi näyttää
-     myös core parking -minimin ja varoittaa, jos AC-arvoksi on päätynyt 100 %.
+     käytössä (`IDLEDISABLE=0`). Core parking on AC:lla pois (100 %) ja akulla 10 %:
+     AC:lla boost on aina käytettävissä eikä ytimien parkkeeraus aiheuta herätysviivettä
+     (mikronykimistä); lepo-ytimet viilenevät silti C-tiloissa. `TARKISTUS`-rivi näyttää
+     myös core parking -minimin ja varoittaa, jos AC-arvo on alle 100 % (ytimiä parkkeerataan).
 2b. **NPU (AMD Ryzen AI):** skripti tunnistaa NPU-laitteen (`NPU Compute Accelerator Device`,
    `PCI\VEN_1022&DEV_1502`), ottaa sen käyttöön jos se on poistettu käytöstä ja asettaa
    `xrt-smi configure --pmode performance` -tilan AC:lla (`xrt-smi.exe` tulee AMD NPU -ajurin
@@ -174,6 +177,14 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
      vanhat nimet säilyvät), prefetch/superfetch-ajuriasetukset pois (`EnablePrefetcher=0`,
      `EnableSuperfetch=0`; SysMain on jo pois) ja Teams/Chat-sovelluksen automaattinen
      asennus pois.
+   - **Uudet pienet turhat toiminnot pois:** Teams/Chat-kuvake pois tehtäväpalkin oikeasta
+     reunasta (`ChatIcon=3`, politiikka), hakukorostukset ja -mainokset pois
+     (`EnableDynamicContentInWSB=0`), laitevalmistajien kumppanisovellusten automaattinen
+     asentaminen verkosta pois (`PreventDeviceMetadataFromNetwork=1`: sekä politiikka-avain
+     että paikallinen avain, koska Home voi ohittaa politiikan) ja läpinäkyvyystehosteet pois
+     (`EnableTransparency=0`). Lisäksi skripti lukee näytön virkistystaajuuden (WMI
+     `CurrentRefreshRate` vs `MaxRefreshRate`) ja varoittaa aktiivisen näytönohjaimen
+     kohdalla, jos näyttö näyttää olevan pienemmällä taajuudella kuin se tukee.
    **8 GB RAM:** `SvcHostSplitThresholdInKB = 16777216` (16 GB) ryhmittää svchost-palvelut
    harvempiin prosesseihin, kun RAM on enintään 9 GB: prosessimäärä ja muistinkulutus
    laskevat hieman. **Huono puoli:** palveluiden virhe-eristys heikkenee (yksi kaatunut
@@ -182,25 +193,45 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
    Arvo on `Control`-avaimen juuressa, joten koko avainta **ei** varmuuskopioida (se
    sisältäisi mm. `Lsa`- ja `SecurityProviders`-avaimet); `RESTORE.ps1` palauttaa vain
    tämän yksittäisen arvon arvotasolla.
-   **Taustasovellukset (UWP/Store) pois kaikilta, myös Microsoftin omilta:** Windows 11:ssä ei
-   ole enää yhtä "Background apps" -sivua, joten skripti kirjoittaa asetuksen kaikkiin kohtiin:
-   politiikka `LetAppsRunInBackground=2` (Force Deny; Pro/Enterprise, Home voi ohittaa politiikan),
-   käyttäjän pääkytkin `GlobalUserDisabled=1` ja `Search\BackgroundAppGlobalToggle=0`, sekä
-   **jokaisen olemassa olevan sovelluskohtaisen merkinnän**
-   (`BackgroundAccessApplications\<sovellus>`: `Disabled=1`, `DisabledByUser=1`). Skripti kertoo
-   lokissa, montako sovelluskohtaista merkintää käsiteltiin (0 = aliavaimia ei ollut, jolloin
-   pääkytkin ja politiikka hoitavat eston). Kun Force Deny -politiikka on voimassa, Windows 11 voi
-   piilottaa sovelluskohtaiset Taustasovellusten käyttöoikeudet -valikot; `RESTORE.ps1` palauttaa
-   ne. Ilmoituspalveluihin (`WpnService`, `WpnUserService_*`) ei kosketa, jotta Windowsin omat
-   ilmoitukset toimivat. Lisäksi
-   Privacy & security > General -kytkimet on hoidettu (mainos-ID, kieliluettelo
-   `HttpAcceptLanguageOptOut=1`, Start-seuranta, Settings-ehdotukset). **Vaikutus:**
-   Store-sovellusten taustailmoitukset ja taustasynkronointi lakkaavat (myös Microsoftin omissa
-   sovelluksissa); pelit ja selaimet (Win32) toimivat normaalisti, ja selainten tausta-ajo
-   estetään erikseen niiden omilla politiikoilla (kohta 10g). Työpöytäohjelmien käynnistystä
-   varten on erikseen Asetukset > Sovellukset > Käynnistys, joka pitää käydä läpi käsin: skripti
-   ei sammuta kaikkia käynnistyskohteita, koska siellä on myös ajureita, HP:n pikanäppäimiä ja
-   oma fan-control-sovellus.
+   **Taustasovellukset: vain turhat estetään (kohta 10i).** Globaali kytkin on salliva
+   (`GlobalUserDisabled=0`, `Search\BackgroundAppGlobalToggle=1`), joten Store-sovellusten
+   tausta-ajo ei ole kokonaan pois. Politiikkaa `LetAppsRunInBackground` **ei aseteta**:
+   jo pelkkä asetettu politiikka piilottaa sovelluskohtaiset Taustasovellusten käyttöoikeudet
+   Asetuksista (myös Pro-versiossa), ja vanha kaikki estävä arvo 2 poistetaan, jolloin
+   palataan oletukseen (käyttäjä päättää). Estolista (`Get-BackgroundAppDenyList`, 49 paketin
+   perhenimeä) sisältää vain bloat-/mainos-/turhasovellukset: Bing-uutiset, -sää, -rahoitus,
+   -urheilu, -haku, -kääntäjä ja -matkat, Get Help, Get Started, 3D Viewer, Office Hub,
+   Solitaire, Mixed Reality, People, vanha Skype, Feedback Hub, Kartat, Zune Music/Video,
+   Herätyskello, Microsoft Family, DevHome, Sticky Notes, Journal, Ääninauhuri, Todos, Power
+   Automate, vanha Teams (consumer), vanha Xbox-sovellus, Copilot ja Copilot-lisäosat, AI Hub,
+   M365 Companions, PC Manager, StartExperiences, Widgets-paketit, WebExperience, Whiteboard,
+   Network Speed Test, OneConnect, Outlook for Windows, Your Phone, Cross Device, Wallet,
+   LinkedIn, Clipchamp ja vanha Sähköposti/Kalenteri. Lisäksi HP:n mainossovellukset (esim.
+   HP Support Assistant, myHP) tunnistetaan samalla `Test-HpBloatApp`-säännöllä kuin
+   debloatissa; OMEN Gaming Hub, HP Hotkey, System Event Utility ja HP PC Hardware Diagnostics
+   on suojattu erikseen. **Store, Xbox/Game Pass -osat, Kuvat, Kamera, Muistio, Laskin,
+   Turvallisuus, Shell, Start, Haku, kehyspaketit, koodekit, Quick Assist ja työ-Teams
+   (MSTeams) eivät ole listalla.** Estot kirjoitetaan sovelluskohtaisiin avaimiin
+   (`BackgroundAccessApplications\<paketti>`: `Disabled=1`, `DisabledByUser=1`; sama asia kuin
+   Asetukset > Sovellukset > Asennetut sovellukset > sovellus > ... > Lisäasetukset >
+   Taustasovellusten käyttöoikeudet = Never). Puuttuvat estolistan avaimet luodaan valmiiksi,
+   jotta esto toimii myös sovelluksilla, joita ei vielä ole asennettu. Tämä toimii sekä Home-
+   että Pro-versiossa eikä piilota Asetuksia. Aiempien versioiden kaikki estänyt asetus
+   (`GlobalUserDisabled=1`, `LetAppsRunInBackground=2`, `BackgroundAppGlobalToggle=0`)
+   puretaan: globaalit arvot palautetaan salliviksi ja muiden kuin estolistan sovellusten
+   `Disabled`/`DisabledByUser` nollataan **vain, jos tällainen vanha tila havaitaan**
+   (kertaluonteinen siivous). Sen jälkeen käyttäjän itse tekemiin valintoihin ei enää
+   kosketa. Ilmoituspalveluihin (`WpnService`, `WpnUserService_*`) ei kosketa, jotta Windowsin
+   omat ilmoitukset toimivat. Selainten tausta-ajon estävät niiden omat politiikat (kohta
+   10g). Muut Store-sovellukset (esim. Spotify) saavat käyttää taustaa; voit estää ne itse
+   em. polusta (koskee paketoituja Store-sovelluksia: työpöytäsovellukset kuten Steam ja
+   Discord eivät näy siellä, vaan niiden tausta-ajo estetään sovelluksen omista asetuksista
+   ja käynnistyskohteet Tehtävänhallinnasta). Lisäksi Privacy & security > General -kytkimet
+   on hoidettu (mainos-ID, kieliluettelo `HttpAcceptLanguageOptOut=1`, Start-seuranta,
+   Settings-ehdotukset). Työpöytäohjelmien käynnistystä varten on erikseen Asetukset >
+   Sovellukset > Käynnistys, joka pitää käydä läpi käsin: skripti ei sammuta kaikkia
+   käynnistyskohteita, koska siellä on myös ajureita, HP:n pikanäppäimiä ja oma
+   fan-control-sovellus.
    **Suorituskykyasetukset (system.cpl):** `VisualFXSetting=2` ("Säädä parhaan suorituskyvyn
    mukaan") ja `MinAnimate=0`: käyttöliittymäanimaatiot, varjot ja ikkunoiden animaatiot pois.
    Teksti voi näyttää karheammalta, kunnes "Sileät näytön reunat" -valinta palautetaan
@@ -231,7 +262,7 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
    **OMEN Gaming Hub, HP:n pikanäppäimet (Hotkey), System Event Utility, HP PC Hardware
    Diagnostics, Xbox/Game Pass -osat, Store, kuvat, laskin, muistio ja Quick Assist
    jäävät.**
-9. **Palvelut ja ajastetut tehtävät:** valikoitu lista (41 palvelua: DiagTrack,
+9. **Palvelut ja ajastetut tehtävät:** valikoitu lista (42 palvelua: DiagTrack,
    dmwappushservice, MapsBroker, RetailDemo, Fax, PrintNotify, WMPNetworkSvc, RemoteRegistry, SysMain,
    WSearch, PcaSvc, WerSvc, DPS, WdiServiceHost, WdiSystemHost, TrkWks, älykortti- (SCardSvr,
    ScDeviceEnum, SCPolicySvc), puhelin- (PhoneSvc, TapiSrv), maksu- ja lompakkopalvelut,
@@ -241,8 +272,11 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
    (laiteinventaario/yhteensopivuus), WSAIFabricSvc (paikallinen AI-säntä, voi viedä
    useita gigatavuja RAM:ia), whesvc (terveys-/suorituskykydiagnostiikka), wuqisvc
    (käyttö- ja laatutiedot), Tzautoupdate (automaattinen aikavyöhyke), SensrSvc (anturit)
-   ja WpcMonSvc (lapsiperheiden valvonta); **33 taustatehtävää**
-   (vanhat 23 + 10 uutta: laiteinventaario `Device Information\Device` ja `Device User`,
+   ja WpcMonSvc (lapsiperheiden valvonta) sekä SmsRouter (vanha SMS/MMS-reititin, jota
+   työpöytäkone ei tarvitse); **36 taustatehtävää** (aiemmat 33 + 3 uutta: laiteasetusten
+   metatietojen haku `Device Setup\Metadata Refresh`, vianmäärityksen ajoitus
+   `Diagnosis\Scheduled` ja WDI-ratkaisuisäntä `WDI\ResolutionHost`; aiemmat 33:
+   laiteinventaario `Device Information\Device` ja `Device User`,
    OneSettings `RefreshCache`, FeatureConfig-käyttötietotehtävät `UsageDataFlushing`,
    `UsageDataReporting` ja `BootstrapUsageDataReporting`, SQM `PI\Sqm-Tasks`,
    kestävyystelemetria `SustainabilityTelemetry`, SysMainin jäänteet `ResPriStaticDbSync` ja
@@ -318,12 +352,14 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
   virta tulevat AMD:n ajurista ja firmwaresta.
 - **Ei aseta yli 100 %:n prosenttiarvoja:** Windowsin prosenttiasetukset ovat 0–100 %.
   "150 %" ei ole asetus; boost-kello hoitaa nousun perusnopeuden yli (4.3 -> 5.0 GHz
-  = n. 116 %). AC-minimi 80 % on tietoinen valinta: kellot pysyvät korkealla, mutta
-  idle-kulutus ja lämpö ovat hieman korkeammat kuin 5 %:lla. Akulla minimi on 5 %.
-- **Ei pakota kaikkia ytimiä hereille:** core parking -minimi on 10 % sekä AC:lla että
-  akulla (ei 100 %). Boost on AC:lla aina käytettävissä (Aggressive + boost-politiikka
-  100 % + EPP 0 %), mutta osa ytimistä saa parkkiintua -> viileämpi kone ja boost kestää
-  pidempään. Myös Best performance -overlayyn kirjoitetaan sama 10 %.
+  = n. 116 %). AC-minimi on 5 % ja EPP 25 %, joten boost on aina käytettävissä
+  (Aggressive + boost-politiikka 100 % + max 100 %), mutta lepo-ytimet saavat viilentyä.
+  Akulla minimi on 5 %. Arvot kirjoitetaan myös Best performance -overlayyn.
+- **Core parking on AC:lla pois (100 %), ei pakotettu kellotaajuus.** Kaikkia ytimiä ei
+  pakoteta korkealle kellotaajuudelle (minimi 5 %, EPP 25 %), mutta niitä ei myöskään
+  parkkeerata: parkkeerauksen herättäminen kestää kymmeniä millisekunteja ja aiheuttaa
+  mikronykimistä. Akulla core parking -minimi on 10 % (säästää akkua). Myös Best
+  performance -overlayyn kirjoitetaan samat AC-arvot (mukaan lukien core parking 100 %).
 - **Yhteensopivuusarviointi on pois** (`Microsoft Compatibility Appraiser` -tehtävä ja
   `InventorySvc`): Windows Update ei tee täyttä ohjelmisto-/ajuriyhteensopivuuden
   ennakkoarviota ennen ominaisuuspäivitystä, ja uusien versiotarjousten arviointi voi
@@ -334,9 +370,15 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
 - **SvcHost-ryhmitys (8 GB)** vähentää prosesseja ja hieman muistinkulutusta, mutta
   heikentää palveluiden virhe-eristystä. Palautuu `RESTORE.ps1`:llä ja vaatii
   uudelleenkäynnistyksen.
-- Taustasovellusten esto (UWP/Store) koskee kaikkia Store-sovelluksia, myös Microsoftin omia:
-  niiden taustailmoitukset ja taustasynkronointi lakkaavat. Työpöytäsovellusten (pelit, selaimet)
-  tausta-ajoa se ei estä; selainten omat politiikat (kohta 10g) hoitavat ne. Käynnistys-
+- **Taustasovelluksista estetään vain estolistan turhat sovellukset** (ks. kohta 10i):
+  niiden taustailmoitukset ja taustasynkronointi lakkaavat. Muut Store-sovellukset (Store,
+  Xbox/Game Pass, Kuvat, Kamera, Muistio, Laskin, työ-Teams, Quick Assist ym.) saavat
+  toimia taustalla. Skripti ei aseta `LetAppsRunInBackground`-politiikkaa, joten
+  sovelluskohtaiset Taustasovellusten käyttöoikeudet pysyvät näkyvissä Asetuksissa (myös
+  Pro-versiossa). Käyttäjän itse estämät sovellukset säilyvät ennallaan seuraavilla
+  ajoilla; vain vanhan kaikki estävän tilan siivous nollataan kerran. Työpöytäsovellusten
+  (pelit, selaimet, Steam, Discord) tausta-ajoa skripti ei estä; selainten omat politiikat
+  (kohta 10g) hoitavat selaimet. Käynnistys-
   sovellukset (Asetukset > Sovellukset > Käynnistys) käydään läpi käsin, koska listalla on
   myös ajureita, HP:n pikanäppäimiä ja oma fan-control-sovellus. Palautuu `RESTORE.ps1`:llä.
 - Suorituskykyasetukset (paras suorituskyky, `system.cpl`) poistavat animaatiot ja varjot:
@@ -359,6 +401,13 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
   HSA-palveluihin ei kosketa.
 - Ei koske bcdedit-ajastimiin (HPET, dynamictick, useplatformclock), ei disabloi MPO:ta, ei
   muuta DNS:ää eikä nosta audiodg.exe:n MMCSS-prioriteettia.
+- **Hylätyt "optimizer"-twakit (tietoisesti):** Defenderin, Windows Updaten, BitLockerin,
+  ilmoitusten, IPv6:n tai Teredon sammutus; Store-päivitysten esto; ajurien poissulkeminen
+  Windows Updatesta; WPBT:n tai FTH:n esto; MSI-tila; TdrDelay; MPO:n esto; 0.5 ms:n
+  timer resolution; Spectre-suojan esto; QoS 20 %; IPv6- tai Teredo-twakit; bcdedit-
+  ajastinkikat (HPET, dynamictick, useplatformclock); prosessien prioriteettien nostaminen
+  Realtimeen. Nämä joko rikkovat toimintoja, heikentävät tietoturvaa, perustuvat
+  vanhentuneeseen tietoon tai eivät vaikuta mitattavasti.
 - Ei koske moniarvoisiin verkkokorttiasetuksiin (nopeus, kanava, lähetysteho) eikä
   offload-asetuksiin; vain selkeät virransäästö- ja viiveasetukset (0/1) sekä RSS.
 - Ei kirjoita rekisteriin kuolleita "GPU-teho" -avaimia (TdrDelay, TdrLevel, MSI-tila,
@@ -398,8 +447,8 @@ virransäästön ja TCP-heuristiikan (viimeiset vaativat käynnistyksen uudellee
   akulle; palautus osuu siihen tilaan, joka on käytössä palautushetkellä.
 - **RESTORE palauttaa viimeisimmän ajon tilan:** rekisteri-, palvelu- ja tehtävämuutokset
   varmuuskopioidaan ennen jokaista ajoa, joten usean ajon jälkeen palautus palauttaa
-  tilanteen ennen viimeisintä ajoa (esim. aiemman ajon 70 %:n minimiteho palautuu 80 %:n
-  tilalle). Virransuunnitelman alkuperäinen valinta muistetaan ensimmäisestä ajosta.
+  tilanteen ennen viimeisintä ajoa (esim. aiemman ajon minimiteho palautuu sitä edeltävään
+  arvoon). Virransuunnitelman alkuperäinen valinta muistetaan ensimmäisestä ajosta.
 - Jos skripti ajettiin useamman kerran, palautus muistaa ensimmäisen ajon alkuperäisen
   virransuunnitelman (`C:\ProgramData\VictusOpt\plan-state.txt`) ja poistaa luodun
   "HP Victus Ultimate" -suunnitelman.
@@ -438,7 +487,10 @@ virransäästön ja TCP-heuristiikan (viimeiset vaativat käynnistyksen uudellee
    Tehotila (Plugged in) = **Best performance**. Virransuunnitelma on Control Panelissä
    "HP Victus Ultimate" (Balanced-pohjainen). Jos tehotila on harmaana: valitse
    virransuunnitelmaksi ensin **Balanced**, aseta tehotila, ja valitse sitten takaisin
-   **HP Victus Ultimate**.
+   **HP Victus Ultimate**. Tarkista samalta sivulta, että **Energy Saver
+   (Energiansäästäjä)** on asetettu "Vain akulla" tai pois päältä: se voi rajoittaa
+   suorituskykyä myös verkkovirralla. Skriptin `TARKISTUS`-rivi näyttää AC-arvot (min 5 %,
+   boost 2, boost-politiikka 100 %, EPP 25 %, core parking 100 %).
 2c. Tarkista **NPU:** Tehtävänhallinta > Suorituskyky > **NPU0**. Jos NPU0 puuttuu, asenna
    AMD NPU -ajuri: Windows Update > Valinnaiset päivitykset > AMD ComputeAccelerator Driver
    Update, tai HP:n sivuilta koneen mallin mukaan. Skriptin `-AuditOnly` ja `TARKISTUS`-rivi
@@ -478,6 +530,18 @@ virransäästön ja TCP-heuristiikan (viimeiset vaativat käynnistyksen uudellee
    tuovat yleensä 0–3 %; suurimmat voitot tulevat muistista, lämpötiloista ja ajureista.
 7. Jos verkkokortin asetukset aiheuttavat ongelmia (esim. Wi-Fi pätkii), aja `RESTORE.ps1`:
    verkkokorttiasetukset palautuvat uudelleenkäynnistyksellä.
+8. **Taustasovellukset:** skripti estää vain estolistan turhat sovellukset (kohta 10i).
+   Tarkista Asetukset > Sovellukset > Asennetut sovellukset > sovellus > ... >
+   Lisäasetukset > Taustasovellusten käyttöoikeudet (esim. Spotify): pidä sallittuna se,
+   mitä oikeasti käytät taustalla, ja estä muut. Tämä valikko on vain paketoiduille
+   Store-sovelluksille; Steam ja Discord eivät näy siellä, joten estä niiden tausta-ajo
+   sovelluksen omista asetuksista. Käyttämättömät käynnistyskohteet: Tehtävänhallinta >
+   Käynnistyssovellukset > Poista käytöstä (jätä HP:n pikanäppäimet, oma fan-control sekä
+   ääni- ja verkkopalvelut).
+9. **Näytön virkistystaajuus:** tarkista Asetukset > Näyttö > Lisäasetukset >
+   Virkistystaajuus (esim. 144 Hz). Skripti tulostaa `NÄYTÖN TAATUUS` -rivin ja lisää
+   käsintyölistalle varoituksen, jos WMI:n mukaan näyttö on pienemmällä taajuudella kuin
+   se tukee.
 
 ## Tuulettimet ja BIOS: usein kysytyt
 
@@ -525,10 +589,48 @@ virransäästön ja TCP-heuristiikan (viimeiset vaativat käynnistyksen uudellee
   ja valitse sitten takaisin HP Victus Ultimate. Skriptin varmuuskopio (`NNN_PowerSchemes.reg`)
   palauttaa kaikki suunnitelmat.
 
+## Vertaillut one-click-optimizerit
+
+Kierroksella käytiin läpi GitHubin one-click-optimizereita ja verrattiin niiden tweakkeja
+tähän skriptiin: **WinUtil** (`ChrisTitusTech/winutil`), **Platinum+ / PLATINUM+**
+(paikallinen `Platinu`-tiedosto, V9.3), **framecalm**, **GameOptimizerPro**,
+**NautilusOptimizer**, **Oneclick**, **PleaseTweakWindows** ja **Project Ronin**.
+Vertailu perustuu repositorioiden julkisiin tweak-listoihin; tarkat tweakit vaihtelevat
+versioittain. Suurin osa on samoja tweakkeja, jotka tämä skripti teki jo (Delivery
+Optimization P2P pois, Edge/Chrome-politiikat, Spotlight pois, Game Mode/DVR, HAGS,
+fullscreen optimizations, telemetria- ja bloat-poistot, palvelu- ja tehtävälistat).
+
+**Tästä kierroksesta hyväksytyt ja lisätyt:**
+- valikoiva taustasovellusesto (ks. kohta 10i). Platinum+:ssa taustasovellukset hoidetaan
+  karkeammin (`LetAppsRunInBackground=1` ja Kuvat-sovelluksen tausta pois); tässä
+  skriptissä estetään vain estolistan turhat sovellukset sovelluskohtaisilla avaimilla ja
+  Asetusten käyttöoikeudet pidetään näkyvissä;
+- Teams/Chat-kuvake pois (`ChatIcon=3`), hakukorostukset pois
+  (`EnableDynamicContentInWSB=0`), laitemetatietojen verkkohaku pois
+  (`PreventDeviceMetadataFromNetwork=1` politiikka- ja paikallisessa avaimessa),
+  läpinäkyvyys pois (`EnableTransparency=0`);
+- virkistystaajuuden tarkistus ja varoitus;
+- `SmsRouter`-palvelu ja kolme turhaa taustatehtävää;
+- AC-virran boost-asetukset: minimi 5 %, EPP 25 %, boost Aggressive + politiikka 100 %,
+  core parking pois (100 %) -> boost aina käytettävissä, kone viilenee levossa eikä
+  parkkeeraus aiheuta mikronykimistä.
+
+**Hylätyt (eivät tule skriptiin):**
+- **Platinum+/PLATINUM+ (`Platinu`):** `bcdedit`-ajastinkikat (HPET, dynamictick,
+  useplatformclock), Defenderin ja Windows Updaten sammutus, timer resolution 0.5 ms,
+  Spectre-suojan esto, MSI-X/MSI-tila, WSH:n esto, Store-päivitysten esto ym. Nämä
+  heikentävät tietoturvaa, rikkovat päivitykset tai eivät perustu nykyiseen Windows 11:een.
+- **WinUtil ja muut vastaavat tweak-listat:** tyypillisiä hylättyjä tweakkeja ovat
+  IPv6/Teredo-off, QoS 20 %, ajurien poissulkeminen Windows Updatesta, WPBT/FTH-off,
+  TdrDelay, MPO-off ja prosessien Realtime-prioriteetit. Kaikkia ei ole jokaisessa
+  työkalussa; tarkka sisältö kannattaa katsoa työkalun omasta tweak-listasta.
+- **Mikään näistä ei ole skriptissä oletuksena.** Jos haluat kokeilla jotain hylättyä,
+  tee se erikseen ja varmuuskopioi ensin; `RESTORE.ps1` ei palauta käsin tehtyjä muutoksia.
+
 ## Tarkistukset
 
 Skripti on tarkistettu PowerShellin jäsentimellä (0 virhettä), PSScriptAnalyzerilla
-(0 virhettä; vain tyylihuomautuksia) ja **292 testitarkistuksella** skriptissä
+(0 virhettä; vain tyylihuomautuksia) ja **326 testitarkistuksella** skriptissä
 `Test-Optimize-Victus.ps1` (testattu PowerShell 7.7.1:llä; suunniteltu toimimaan myös
 Windows PowerShell 5.1:ssä; ei muuta konetta).
 Testit kattavat:
@@ -555,9 +657,19 @@ Testit kattavat:
   `HPInsightsAnalytics` pois; HSA-/OMEN-palvelut, Windows-palvelut ja duplikaatit eivät)
   sekä silmukka `Set-ServiceStart`in läpi mokitulla `Get-Service`llä (Start=4,
   pysäytys, RESTORE-kirjaus, HSA/Spooler koskematta);
-- taustasovellukset kaikilta tasoilta (`Select-BackgroundAppEntries` ja `Set-BackgroundAppState`:
-  objektit, merkkijonot, duplikaatit, tyhjät/nullit, 2 x 2 kirjoitusta, tyhjä lista, puuttuva
-  avain) sekä `BackgroundAppGlobalToggle=0` ja `HttpAcceptLanguageOptOut=1`;
+- taustasovellukset valikoivasti (`Get-BackgroundAppDenyList`: 40+ uniikkia paketin
+  perhenimeä, tunnetut bloat-sovellukset mukana, tärkeät sovellukset kuten Store,
+  Xbox/Game Pass, Kuvat, Kamera, Muistio, Laskin, työ-Teams, Quick Assist, kehykset ja
+  Shell eivät listalla; `Test-BackgroundAppDenied`: tarkka osuma, `!App`-pääte,
+  kirjainkoko, HP:n mainossovellukset `Test-HpBloatApp`-säännöllä, OMEN/Hotkey/Diagnostics
+  eivät esty, tyhjät/nullit; `Select-BackgroundAppEntries`: objektit, merkkijonot,
+  duplikaatit, tyhjät/nullit; `Set-BackgroundAppState`: estolistan sovellukset saavat
+  `Disabled=1` + `DisabledByUser=1`, aiemmin estetty ei-estolistan sovellus palautetaan
+  `0/0`, käyttäjän itse estämä ei-estolistan sovellus säilyy ilman `-ResetNonDenied`-lippua
+  ja toinen ajo ei palauta sitä, `-ResetNonDenied` palauttaa vain kertaalleen, jo sallittuun
+  ei kirjoiteta, `!App`-duplikaatti ei kirjoita kahdesti, puuttuvat estolistan avaimet
+  luodaan `-EnsureDenyKeys`-lipulla, tyhjä lista ja puuttuva juuri) sekä
+  `HttpAcceptLanguageOptOut=1`;
 - Ohman-latauksen turvatarkistus (`Select-OhmanAsset`: oikea nimi, virallinen GitHub-URL,
   SHA-256-tiiviste, null-safe; `Get-FileSha256Hex`: tunnettu "abc"-testivektori);
 - verkkokorttiasetusten valintalogiikka, RESTORE.ps1:n generointi ja jäsennys, mukaan
@@ -565,14 +677,19 @@ Testit kattavat:
   (2b) ja overlayn palautus (5f);
 - staattiset sopimukset: ei ylikellotusta (ei `bcdedit /set`, ei `nvidia-smi`-lukituksia,
   ei TdrDelay-kirjoitusta), ei yli 100 %:n prosenttiarvoja ("150 %" ei ole asetus),
-  AC-minimi 80 % / DC 5 %, SystemResponsiveness 10, suojatut palvelut ja tehtävät
+  AC-minimi 5 % / DC 5 %, EPP 25 %, SystemResponsiveness 10, ei `LetAppsRunInBackground`-
+  politiikkaa (ei arvoa eikä ForceDeny-listaa; vanha arvo poistetaan `-Remove`lla),
+  suojatut palvelut ja tehtävät
   (Defender, palomuuri, Windows Update, BitLocker, Event Log, Xbox, TRIM) eivät ole
   poistolistalla, SvcHost-raja vain 8 GB:n koneille, 8.3-nimet, RTX-asetukset, ei koko
   `Control`-avaimen varmuuskopiota eikä varmuuskopiota salaisuuspolkujen yläavaimista,
   CRLF + UTF-8 BOM;
-- AC-boost ja core parking: boost-tila Aggressive + politiikka 100 % + EPP 0 % AC:lla,
-  core parking -minimi 10 % (ei 100 % missään, myös overlay 10 %), arvon tarkistus
-  (`$chkCp`) ja varoitus 100 %:sta; 41 palvelua ja 33 tehtävää, NVIDIA NvTm -tehtävien
+- AC-boost ja core parking: boost-tila Aggressive + politiikka 100 % + EPP 25 % AC:lla,
+  core parking 100 % AC:lla (pois) ja 10 % akulla (ei 100 % akulla, ei 10 % AC:lla;
+  myös overlay 100 %), arvon tarkistus (`$chkMin`, `$chkEpp`, `$chkCp`) ja varoitukset
+  (min 5 %, EPP yli 35 %, core parking AC alle 100 %); 42 palvelua (myös `SmsRouter`) ja
+  36 tehtävää (myös `Device Setup\Metadata Refresh`, `Diagnosis\Scheduled`,
+  `WDI\ResolutionHost`), NVIDIA NvTm -tehtävien
   lisäysfunktio (`Add-NvidiaTelemetryTasks`: vain NvTmRep/NvTmMon/NvTmCR, ei
   NvProfileUpdater/SelfUpdate, ei duplikaatteja), HP-telemetriapalveluiden valinta
   (`Select-HpTelemetryServices`), esteettömyyspikakuvakkeiden arvot (506/122/58),
@@ -580,9 +697,22 @@ Testit kattavat:
   `wuqisvc`, `Tzautoupdate`, `SensrSvc`, `WpcMonSvc`), WER pois, OneSettings-politiikka,
   syötteen/puheen keruu pois, Start-suositukset pois, selainten esilataus pois ja
   prefetch/superfetch pois;
-- uusi kierros: hiiren kiihdytys pois, HAGS (`HwSchMode=2`), taustasovellusten kaikki tasot,
-  Privacy & security -kytkimet, `system.cpl`-visuaalitehosteet, `PrintNotify`, XMP/EXPO-ohjeet
-  ja Ohman-latauksen SHA-256/PE-tarkistus (ei automaattista käynnistystä).
+- uusi kierros: hiiren kiihdytys pois, HAGS (`HwSchMode=2`), Privacy & security -kytkimet,
+  `system.cpl`-visuaalitehosteet, `PrintNotify`, XMP/EXPO-ohjeet ja Ohman-latauksen
+  SHA-256/PE-tarkistus (ei automaattista käynnistystä);
+- valikoiva taustasovellusesto: globaali kytkin salliva (`GlobalUserDisabled=0`,
+  `BackgroundAppGlobalToggle=1`), ei mitään kaikki estävää asetusta jäljellä, vanha
+  `LetAppsRunInBackground` poistetaan `-Remove`lla eikä uutta politiikkaa (eikä ForceDeny-
+  listaa) kirjoiteta, joten Asetusten Taustasovellusten käyttöoikeudet pysyvät näkyvissä;
+  vanhan kaikki estävän tilan tunnistus (`$bgaLegacy`) ja siihen sidottu kertaluonteinen
+  palautus (`-ResetNonDenied`, `Disabled=0` / `DisabledByUser=0`), käyttäjän omien
+  valintojen säilyminen seuraavilla ajoilla ja `-EnsureDenyKeys`;
+- uudet turvalliset tweakit: `ChatIcon=3`, `EnableDynamicContentInWSB=0`,
+  `PreventDeviceMetadataFromNetwork=1` (politiikka + paikallinen avain),
+  `EnableTransparency=0` ja virkistystaajuuden tarkistus (`CurrentRefreshRate` /
+  `MaxRefreshRate`, `NÄYTÖN TAATUUS`, varoitus vain aktiiviselle näytönohjaimelle);
+- `Test-HpBloatApp` suojaa OMEN Gaming Hubin, HP Hotkey -sovelluksen, System Event
+  Utilityn ja HP PC Hardware Diagnosticsin myös taustasovellusestossa.
 
 **Skriptiä ei ole ajettu oikeassa Windowsissa** tässä kehitysympäristössä, eikä käyttäjän
 koneesta ole `changes.log`-tiedostoa. Siksi ensimmäinen ajo kannattaa tehdä

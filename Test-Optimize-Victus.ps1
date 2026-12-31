@@ -10,13 +10,13 @@
       4. DirectX/GpuPreference-asetusten yhdistely (Merge-KeyValueString, Set-DxPreferencePair).
       5. Modern Standby -tunnistus (EN/FI, S0 vain saatavilla-kappaleessa, CsEnabled).
       6. CPU-boostitestin raja-arvot (116 % OK, 104 % osittain, 95 % ei, ei mittaria) ja
-         AC-boostin / core parking -minimin sopimukset (boost aina AC:lla, parking 10 %).
+         AC-boostin / core parking -sopimukset (boost aina AC:lla, min 5 %, parking pois AC:lla).
       7. Bloat-sovellusten tunnistus (HP/OMEN-säännöt, uudet sovellukset, säilytettävät).
       8. Verkkokorttiasetukset (Get-NicAdvancedTarget).
       9. RESTORE.ps1:n generointi ja syntaksi.
-     10. Staattiset sopimustarkistukset: ei ylikellotusta, ei 150 %:a, AC-min 80 %,
-         SystemResponsiveness 10, suojatut palvelut, SvcHost-raja, 8.3-nimet, RTX-asetukset,
-         core parking -minimi 10 %, telemetria- ja debloat-asetukset.
+     10. Staattiset sopimustarkistukset: ei ylikellotusta, ei 150 %:a, AC-min 5 %, EPP 25 %,
+         core parking pois AC:lla (100 %), SystemResponsiveness 10, suojatut palvelut,
+         SvcHost-raja, 8.3-nimet, RTX-asetukset, valikoiva taustasovellusesto ja debloat.
 
     Ajo (testattu PowerShell 7.7.1:llä; suunniteltu toimimaan myös Windows PowerShell 5.1:ssä):
         powershell -NoProfile -ExecutionPolicy Bypass -File .\Test-Optimize-Victus.ps1
@@ -51,7 +51,7 @@ if ($errors.Count -gt 0) {
 $fnNames = @(
     'Write-Log','Get-RegRaw','Test-SecretPath','Format-SafeValue','Get-NicAdvancedTarget','Test-BloatAppx',
     'Build-RestoreScript','Get-ProcessSummary','Get-PowerCfgValue','Set-PowerCfgValue','Test-ModernStandby',
-    'Invoke-CpuBoostCheck','Merge-KeyValueString','Set-DxPreferencePair','Set-PowerOverlayAcValue','Test-OnAc','Add-ValueRestore','Add-NvidiaTelemetryTasks','Select-HpTelemetryServices','Set-ServiceStart','Select-BackgroundAppEntries','Set-BackgroundAppState','Get-FileSha256Hex','Select-OhmanAsset'
+    'Invoke-CpuBoostCheck','Merge-KeyValueString','Set-DxPreferencePair','Set-PowerOverlayAcValue','Test-OnAc','Add-ValueRestore','Add-NvidiaTelemetryTasks','Select-HpTelemetryServices','Set-ServiceStart','Select-BackgroundAppEntries','Set-BackgroundAppState','Test-HpBloatApp','Get-BackgroundAppDenyList','Test-BackgroundAppDenied','Get-FileSha256Hex','Select-OhmanAsset'
 )
 $allFns = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true))
 $dupFns = @($allFns | Group-Object Name | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
@@ -390,7 +390,7 @@ Check 'hp svc loop: both written Start=4 and recorded for RESTORE' ($hpStart1.Va
 Check 'hp svc loop: services stopped' (@($script:MockSvc | Where-Object { $_.Name -in @('HpTouchpointAnalyticsService','HPInsightsAgent') -and $_.Status -eq 'Stopped' }).Count -eq 2)
 Check 'hp svc loop: HSA and Spooler untouched' (-not $script:ServicesDisabled.ContainsKey('HPAppHelperCap') -and -not $script:ServicesDisabled.ContainsKey('Spooler') -and @($script:MockSvc | Where-Object { $_.Name -in @('HPAppHelperCap','Spooler') -and $_.Status -eq 'Running' }).Count -eq 2)
 
-# ---- 6e. Select-BackgroundAppEntries ----
+# ---- 6e. Taustasovellukset: valinta, estolista ja estotunnistus ----
 $bgaSel = @(Select-BackgroundAppEntries -Keys @(
     [pscustomobject]@{ PSChildName = 'Microsoft.Windows.Photos_8wekyb3d8bbwe' },
     [pscustomobject]@{ PSChildName = 'Microsoft.ZuneMusic_8wekyb3d8bbwe' },
@@ -403,24 +403,87 @@ Check 'bg entries: objects and strings selected (3)' ($bgaSel.Count -eq 3 -and $
 Check 'bg entries: duplicate/empty/null skipped' ($bgaSel.Count -eq 3)
 Check 'bg entries: empty / null input safe' ((@(Select-BackgroundAppEntries -Keys @()).Count -eq 0) -and (@(Select-BackgroundAppEntries -Keys $null).Count -eq 0))
 
-# ---- 6e2. Set-BackgroundAppState (mokit) ----
+$bgaDeny = @(Get-BackgroundAppDenyList)
+Check 'bg deny: list has 40+ unique package family names' ($bgaDeny.Count -ge 40 -and @($bgaDeny | Select-Object -Unique).Count -eq $bgaDeny.Count -and @($bgaDeny | Where-Object { $_ -notmatch '_[a-z0-9]{13}$' }).Count -eq 0)
+Check 'bg deny: contains known bloat apps' (($bgaDeny -contains 'Microsoft.BingNews_8wekyb3d8bbwe') -and ($bgaDeny -contains 'Microsoft.WindowsFeedbackHub_8wekyb3d8bbwe') -and ($bgaDeny -contains 'Microsoft.YourPhone_8wekyb3d8bbwe') -and ($bgaDeny -contains 'Microsoft.Copilot_8wekyb3d8bbwe') -and ($bgaDeny -contains 'MicrosoftWindows.Client.WebExperience_cw5n1h2txyewy') -and ($bgaDeny -contains 'Microsoft.XboxApp_8wekyb3d8bbwe') -and ($bgaDeny -contains 'Clipchamp.Clipchamp_yxz26nhyzhsrt'))
+$bgaKeep = @('Microsoft.WindowsStore_8wekyb3d8bbwe', 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe', 'Microsoft.GamingApp_8wekyb3d8bbwe', 'Microsoft.GamingServices_8wekyb3d8bbwe', 'Microsoft.XboxIdentityProvider_8wekyb3d8bbwe', 'Microsoft.XboxGamingOverlay_8wekyb3d8bbwe', 'Microsoft.XboxGameOverlay_8wekyb3d8bbwe', 'Microsoft.Windows.Photos_8wekyb3d8bbwe', 'Microsoft.WindowsCamera_8wekyb3d8bbwe', 'Microsoft.WindowsNotepad_8wekyb3d8bbwe', 'Microsoft.WindowsCalculator_8wekyb3d8bbwe', 'Microsoft.ScreenSketch_8wekyb3d8bbwe', 'Microsoft.Paint_8wekyb3d8bbwe', 'Microsoft.WindowsTerminal_8wekyb3d8bbwe', 'Microsoft.SecHealthUI_8wekyb3d8bbwe', 'Microsoft.Windows.ShellExperienceHost_cw5n1h2txyewy', 'Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy', 'Microsoft.Windows.Search_cw5n1h2txyewy', 'MSTeams_8wekyb3d8bbwe', 'MicrosoftCorporationII.QuickAssist_8wekyb3d8bbwe', 'Microsoft.AV1VideoExtension_8wekyb3d8bbwe', 'Microsoft.VCLibs.140.00_8wekyb3d8bbwe')
+$bgaKeepBad = @($bgaKeep | Where-Object { $bgaDeny -contains $_ })
+Check 'bg deny: essentials not on deny list' ($bgaKeepBad.Count -eq 0)
+if ($bgaKeepBad.Count -gt 0) { Write-Host ('  denied essentials: ' + ($bgaKeepBad -join ', ')) -ForegroundColor Red }
+Check 'bg denied: exact deny entry' (Test-BackgroundAppDenied -Name 'Microsoft.BingNews_8wekyb3d8bbwe' -DenyList $bgaDeny)
+Check 'bg denied: !App suffix and case ignored' ((Test-BackgroundAppDenied -Name 'microsoft.bingnews_8wekyb3d8bbwe!App' -DenyList $bgaDeny) -and (Test-BackgroundAppDenied -Name 'MICROSOFT.WINDOWSFEEDBACKHUB_8WEKYB3D8BBWE' -DenyList $bgaDeny))
+Check 'bg denied: HP bloat app denied via Test-HpBloatApp' ((Test-BackgroundAppDenied -Name 'AD2F1837.HPSupportAssistant_v10z8vjag6ke6!App' -DenyList $bgaDeny) -and (Test-BackgroundAppDenied -Name 'AD2F1837.myHP_v10z8vjag6ke6' -DenyList $bgaDeny))
+Check 'bg denied: HP OMEN Gaming Hub / Hotkey / diagnostics / event utility not denied' (-not (Test-BackgroundAppDenied -Name 'AD2F1837.OMENCommandCenter_v10z8vjag6ke6' -DenyList $bgaDeny) -and -not (Test-BackgroundAppDenied -Name 'AD2F1837.HPHotkey_v10z8vjag6ke6' -DenyList $bgaDeny) -and -not (Test-BackgroundAppDenied -Name 'AD2F1837.HPPCHardwareDiagnosticsWindows_v10z8vjag6ke6' -DenyList $bgaDeny) -and -not (Test-BackgroundAppDenied -Name 'AD2F1837.HPSystemEventUtility_v10z8vjag6ke6' -DenyList $bgaDeny))
+Check 'bg denied: essential apps not denied even with !App' (-not (Test-BackgroundAppDenied -Name 'Microsoft.GamingApp_8wekyb3d8bbwe' -DenyList $bgaDeny) -and -not (Test-BackgroundAppDenied -Name 'Microsoft.WindowsStore_8wekyb3d8bbwe!App' -DenyList $bgaDeny) -and -not (Test-BackgroundAppDenied -Name 'MSTeams_8wekyb3d8bbwe' -DenyList $bgaDeny) -and -not (Test-BackgroundAppDenied -Name 'Microsoft.Windows.Photos_8wekyb3d8bbwe' -DenyList $bgaDeny))
+Check 'bg denied: empty/unknown/empty-list safe' (-not (Test-BackgroundAppDenied -Name '' -DenyList $bgaDeny) -and -not (Test-BackgroundAppDenied -Name $null -DenyList $bgaDeny) -and -not (Test-BackgroundAppDenied -Name 'Some.UnknownApp_abc' -DenyList $bgaDeny) -and -not (Test-BackgroundAppDenied -Name 'Microsoft.BingNews_8wekyb3d8bbwe' -DenyList @()))
+
+# ---- 6e2. Set-BackgroundAppState (mokit): estä vain estolista, käyttäjän valinnat säilyvät ----
 $script:Log.Clear(); $script:SetRegCalls.Clear(); $script:Changed = 0; $script:AuditOnly = $false
 $bgaWarns = New-Object System.Collections.Generic.List[string]
 $bgaWarnCb = { param([string]$m) $bgaWarns.Add($m) | Out-Null }
-$bgaTestRoot = 'HKCU:\Software\VictusTest\BackgroundAccessApplications'
-$bgaN = Set-BackgroundAppState -Root $bgaTestRoot -Keys @(
-    [pscustomobject]@{ PSChildName = 'Microsoft.Windows.Photos_8wekyb3d8bbwe' },
-    'Microsoft.ZuneMusic_8wekyb3d8bbwe',
-    [pscustomobject]@{ PSChildName = 'Microsoft.Windows.Photos_8wekyb3d8bbwe' },
+$bgaDenyT = @('Microsoft.BingNews_8wekyb3d8bbwe', 'Microsoft.WindowsFeedbackHub_8wekyb3d8bbwe')
+$bgaRootA = 'HKCU:\Software\VictusTest\BgaA'
+Set-MockReg -Path "$bgaRootA\Microsoft.BingNews_8wekyb3d8bbwe" -Name 'Disabled' -Value 1
+Set-MockReg -Path "$bgaRootA\Microsoft.BingNews_8wekyb3d8bbwe" -Name 'DisabledByUser' -Value 1
+Set-MockReg -Path "$bgaRootA\Microsoft.ZuneMusic_8wekyb3d8bbwe" -Name 'Disabled' -Value 1
+Set-MockReg -Path "$bgaRootA\Microsoft.ZuneMusic_8wekyb3d8bbwe" -Name 'DisabledByUser' -Value 1
+Set-MockReg -Path "$bgaRootA\Microsoft.WindowsStore_8wekyb3d8bbwe" -Name 'Disabled' -Value 0
+Set-MockReg -Path "$bgaRootA\Microsoft.WindowsStore_8wekyb3d8bbwe" -Name 'DisabledByUser' -Value 0
+$bgaKeysA = @(
+    [pscustomobject]@{ PSChildName = 'Microsoft.BingNews_8wekyb3d8bbwe' },
+    [pscustomobject]@{ PSChildName = 'Microsoft.ZuneMusic_8wekyb3d8bbwe' },
+    [pscustomobject]@{ PSChildName = 'Microsoft.WindowsStore_8wekyb3d8bbwe' },
+    [pscustomobject]@{ PSChildName = 'Microsoft.WindowsFeedbackHub_8wekyb3d8bbwe!App' },
+    [pscustomobject]@{ PSChildName = 'Microsoft.BingNews_8wekyb3d8bbwe' },
+    [pscustomobject]@{ PSChildName = '' },
     $null
-) -OnWarning $bgaWarnCb
-$bgaCalls = @($script:SetRegCalls | Where-Object { $_.Path -like "$bgaTestRoot\*" })
-Check 'bg state: 2 apps x 2 values = 4 calls' ($bgaN -eq 2 -and $bgaCalls.Count -eq 4)
-Check 'bg state: Disabled=1 / DisabledByUser=1 DWord for both apps' (@($bgaCalls | Where-Object { $_.Name -eq 'Disabled' -and $_.Value -eq 1 -and $_.Type -eq 'DWord' }).Count -eq 2 -and @($bgaCalls | Where-Object { $_.Name -eq 'DisabledByUser' -and $_.Value -eq 1 -and $_.Type -eq 'DWord' }).Count -eq 2 -and @($bgaCalls | Where-Object { $_.Path -notmatch '^HKCU:\\Software\\VictusTest\\BackgroundAccessApplications\\(Microsoft\.Windows\.Photos_8wekyb3d8bbwe|Microsoft\.ZuneMusic_8wekyb3d8bbwe)$' }).Count -eq 0)
+)
+# 1. ajo ILMAN -ResetNonDenied: estolista estetään, mutta käyttäjän oma estämä ZuneMusic saa jäädä
+$bgaStats = Set-BackgroundAppState -Root $bgaRootA -DenyList $bgaDenyT -EnsureDenyKeys -Keys $bgaKeysA -OnWarning $bgaWarnCb
+$bgaCalls = @($script:SetRegCalls | Where-Object { $_.Path -like "$bgaRootA\*" })
+$bgaBingD = Get-RegRaw -Path "$bgaRootA\Microsoft.BingNews_8wekyb3d8bbwe" -Name 'Disabled'
+$bgaFbU = Get-RegRaw -Path "$bgaRootA\Microsoft.WindowsFeedbackHub_8wekyb3d8bbwe!App" -Name 'DisabledByUser'
+$bgaZuneD = Get-RegRaw -Path "$bgaRootA\Microsoft.ZuneMusic_8wekyb3d8bbwe" -Name 'Disabled'
+$bgaZuneU = Get-RegRaw -Path "$bgaRootA\Microsoft.ZuneMusic_8wekyb3d8bbwe" -Name 'DisabledByUser'
+$bgaStoreCalls = @($script:SetRegCalls | Where-Object { $_.Path -eq "$bgaRootA\Microsoft.WindowsStore_8wekyb3d8bbwe" })
+$bgaZuneCalls = @($script:SetRegCalls | Where-Object { $_.Path -eq "$bgaRootA\Microsoft.ZuneMusic_8wekyb3d8bbwe" })
+Check 'bg state: stats blocked=2, allowed=0, created=0 (base-name dedupe for !App)' ($bgaStats.Blocked -eq 2 -and $bgaStats.Allowed -eq 0 -and $bgaStats.Created -eq 0 -and $bgaStats.Errors -eq 0 -and -not $bgaStats.ReadFailed)
+Check 'bg state: denied apps x 2 values = 4 calls, all DWord' ($bgaCalls.Count -eq 4 -and @($bgaCalls | Where-Object { $_.Type -ne 'DWord' }).Count -eq 0)
+Check 'bg state: denied apps get Disabled=1 + DisabledByUser=1 (also !App key)' ($bgaBingD.Value -eq 1 -and $bgaFbU.Value -eq 1)
+Check 'bg state: user-blocked non-denied app untouched without -ResetNonDenied' ($bgaZuneCalls.Count -eq 0 -and $bgaZuneD.Value -eq 1 -and $bgaZuneU.Value -eq 1)
+Check 'bg state: already allowed app untouched (no writes)' ($bgaStoreCalls.Count -eq 0)
 Check 'bg state: no warnings' ($bgaWarns.Count -eq 0)
-Check 'bg state: empty list -> 0 calls' ((Set-BackgroundAppState -Root $bgaTestRoot -Keys @() -OnWarning $bgaWarnCb) -eq 0)
+# 2. ajo -ResetNonDenied-lipulla (vanhan kaikki estävän tilan kertaluonteinen siivous): ZuneMusic palautuu
+$script:SetRegCalls.Clear()
+$bgaStatsR = Set-BackgroundAppState -Root $bgaRootA -DenyList $bgaDenyT -EnsureDenyKeys -ResetNonDenied -Keys $bgaKeysA -OnWarning $bgaWarnCb
+$bgaZuneD2 = Get-RegRaw -Path "$bgaRootA\Microsoft.ZuneMusic_8wekyb3d8bbwe" -Name 'Disabled'
+$bgaZuneU2 = Get-RegRaw -Path "$bgaRootA\Microsoft.ZuneMusic_8wekyb3d8bbwe" -Name 'DisabledByUser'
+Check 'bg state: -ResetNonDenied resets non-denied app to 0/0 (allowed=1)' ($bgaStatsR.Allowed -eq 1 -and $bgaStatsR.Blocked -eq 2 -and $bgaZuneD2.Value -eq 0 -and $bgaZuneU2.Value -eq 0)
+# 3. käyttäjä estää ZuneMusicin itse uudelleen; seuraava ajo ilman -ResetNonDenied ei koske siihen
+Set-MockReg -Path "$bgaRootA\Microsoft.ZuneMusic_8wekyb3d8bbwe" -Name 'Disabled' -Value 1
+Set-MockReg -Path "$bgaRootA\Microsoft.ZuneMusic_8wekyb3d8bbwe" -Name 'DisabledByUser' -Value 1
+$script:SetRegCalls.Clear()
+$bgaStatsKeep = Set-BackgroundAppState -Root $bgaRootA -DenyList $bgaDenyT -EnsureDenyKeys -Keys $bgaKeysA -OnWarning $bgaWarnCb
+$bgaZuneD3 = Get-RegRaw -Path "$bgaRootA\Microsoft.ZuneMusic_8wekyb3d8bbwe" -Name 'Disabled'
+$bgaZuneU3 = Get-RegRaw -Path "$bgaRootA\Microsoft.ZuneMusic_8wekyb3d8bbwe" -Name 'DisabledByUser'
+Check 'bg state: second run preserves user-disabled app (no reset)' ($bgaStatsKeep.Allowed -eq 0 -and $bgaZuneD3.Value -eq 1 -and $bgaZuneU3.Value -eq 1 -and @($script:SetRegCalls | Where-Object { $_.Path -eq "$bgaRootA\Microsoft.ZuneMusic_8wekyb3d8bbwe" }).Count -eq 0)
+# 4. puuttuvat estolistan avaimet luodaan -EnsureDenyKeys-lipulla
+$script:SetRegCalls.Clear()
+$bgaRootB = 'HKCU:\Software\VictusTest\BgaB'
+$bgaStats2 = Set-BackgroundAppState -Root $bgaRootB -DenyList $bgaDenyT -EnsureDenyKeys -Keys @([pscustomobject]@{ PSChildName = 'Microsoft.WindowsStore_8wekyb3d8bbwe' }) -OnWarning $bgaWarnCb
+$bgaNewBing = Get-RegRaw -Path "$bgaRootB\Microsoft.BingNews_8wekyb3d8bbwe" -Name 'Disabled'
+$bgaNewFb = Get-RegRaw -Path "$bgaRootB\Microsoft.WindowsFeedbackHub_8wekyb3d8bbwe" -Name 'DisabledByUser'
+Check 'bg state: missing deny keys created when EnsureDenyKeys (2)' ($bgaStats2.Created -eq 2 -and $bgaStats2.Blocked -eq 0 -and $bgaStats2.Allowed -eq 0 -and $bgaNewBing.Value -eq 1 -and $bgaNewFb.Value -eq 1 -and $script:SetRegCalls.Count -eq 4)
+# 5. tyhjä lista ja puuttuva juuri
+$script:SetRegCalls.Clear()
+$bgaRootC = 'HKCU:\Software\VictusTest\BgaC'
+$bgaStats3 = Set-BackgroundAppState -Root $bgaRootC -DenyList $bgaDenyT -Keys @() -OnWarning $bgaWarnCb
+Check 'bg state: empty list without EnsureDenyKeys -> 0 calls' ($bgaStats3.Blocked -eq 0 -and $bgaStats3.Allowed -eq 0 -and $bgaStats3.Created -eq 0 -and $script:SetRegCalls.Count -eq 0)
+$bgaStats4 = Set-BackgroundAppState -Root $bgaRootC -DenyList $bgaDenyT -EnsureDenyKeys -Keys @() -OnWarning $bgaWarnCb
+Check 'bg state: empty list + EnsureDenyKeys -> creates both deny keys' ($bgaStats4.Created -eq 2 -and $bgaStats4.Errors -eq 0)
 $bgaMissing = Join-Path ([System.IO.Path]::GetTempPath()) ('victus-missing-bga-' + [Guid]::NewGuid().ToString('N'))
-Check 'bg state: missing root -> 0' ((Set-BackgroundAppState -Root $bgaMissing -OnWarning $bgaWarnCb) -eq 0 -and $bgaWarns.Count -eq 0)
+$bgaStats5 = Set-BackgroundAppState -Root $bgaMissing -DenyList $bgaDenyT -ResetNonDenied -OnWarning $bgaWarnCb
+Check 'bg state: missing root -> empty stats, no warnings' ($bgaStats5.Blocked -eq 0 -and $bgaStats5.Allowed -eq 0 -and $bgaStats5.Created -eq 0 -and -not $bgaStats5.ReadFailed -and $bgaWarns.Count -eq 0)
 
 # ---- 6f. Ohman: julkaisuasetan valinta ja SHA-256 ----
 $relOk = [pscustomobject]@{ tag_name = 'v1.5.2'; assets = @(
@@ -628,7 +691,7 @@ Check 'value restore: different name added' ($script:ValueRestore.Count -eq 2 -a
 Check 'static: balanced template present' ($src -match "balancedGuid\s*=\s*'381b4222-f694-41f0-9685-ff5bb260df2e'")
 Check 'static: ModernStandby detection used' ($src -match '\$script:ModernStandby = Test-ModernStandby' -and $src -match '\$script:PlanTemplate = \$balancedGuid')
 Check 'static: boost policy GUID' ($src -match '45bcc044-d885-43e2-8605-ee0ec6e96b59')
-Check 'static: EPP GUID set to 0' ($src -match "36687f9e-e3a5-4dbf-b1dc-15eb381c6863' -AC 0")
+Check 'static: EPP GUID AC 25 / DC 50' ($src -match "36687f9e-e3a5-4dbf-b1dc-15eb381c6863' -AC 25 -DC 50")
 Check 'static: boost mode aggressive' ($src -match "be337238-0d82-4146-a960-4f3749d470c7' -AC 2 -DC 4")
 Check 'static: PROCFREQMAX unlimited' ($src -match "75b0ae3f-bce0-45a7-8c89-c9611c25e100' -AC 0 -DC 0")
 Check 'static: IDLEDISABLE 0' ($src -match "5d76a2ca-e8c0-402f-a133-2158492d58ad' -AC 0 -DC 0")
@@ -639,21 +702,25 @@ Check 'static: NPU device IDs 1502/17F0' ($src -match 'VEN_1022&DEV_\(1502\|17F0
 Check 'static: NPU xrt-smi performance' ($src -match 'xrt-smi\.exe' -and $src -match 'configure --pmode performance')
 Check 'static: boost check invoked' ($src -match 'Invoke-CpuBoostCheck' -and $src -match 'Win32_PerfFormattedData_Counters_ProcessorInformation')
 Check 'static: process summary start and end' (([regex]::Matches($src, 'Get-ProcessSummary')).Count -ge 3)
-Check 'static: background apps policy' ($src -match "LetAppsRunInBackground' -Value 2" -and $src -match "GlobalUserDisabled' -Value 1")
+Check 'static: old background policy removed, no background policy value written' ($src -match "-Name 'LetAppsRunInBackground' -Remove" -and -not ($src -match "LetAppsRunInBackground' -Value") -and -not ($src -match 'LetAppsRunInBackground_ForceDenyTheseApps'))
+Check 'static: background apps user switch allows (GlobalUserDisabled=0, search 1)' ($src -match "BackgroundAccessApplications' -Name 'GlobalUserDisabled' -Value 0" -and $src -match "Search' -Name 'BackgroundAppGlobalToggle' -Value 1")
+Check 'static: legacy blanket state detected before reset' ($src -match '\$bgaLegacy = \$false' -and $src -match '\$bgaOldGlobal\.Value -eq 1' -and $src -match '\$bgaOldPolicy\.Value -ne 0' -and $src -match '\$bgaOldToggle\.Value -eq 0')
+Check 'static: no blanket background block left' (-not ($src -match "LetAppsRunInBackground' -Value 2") -and -not ($src -match "Name 'GlobalUserDisabled' -Value 1") -and -not ($src -match "Search' -Name 'BackgroundAppGlobalToggle' -Value 0"))
 Check 'static: amdppm C-state leftovers cleared' ($src -match "DisableCstates', 'DisableCc6', 'DisableDfCstates'")
 Check 'static: live log file write' ($src -match 'AppendAllText\(\$script:LogFile')
 Check 'static: failure list at end' ($src -match 'EPÄONNISTUNEET KOHDAT')
 Check 'static: NIC unsupported counted separately' ($src -match '\[EI TUETA \] \{0\} \(\{1\}\): ohjain ei salli muutosta' -and $src -match '\[EI TUETA \] Virransäästön poisto')
 Check 'static: TRIM fallback uses registry' ($src -match '\$trimRegZero')
 
-# Uusi kierros: AC-minimi 80 %, overlay, RTX, RAM, bloat, palvelut, käsintyöt.
-Check 'static: AC min state 80 %, DC 5 %' ($src -match "893dee8e-2bef-41e0-89c6-b55d0929964c' -AC 80 -DC 5")
-Check 'static: AC core parking min 10 %, DC 10 %' ($src -match "0cc5b647-c1df-4637-891a-dec35c318583' -AC 10 -DC 10")
-Check 'static: core parking read back and warned if 100' ($src -match '\$chkCp\s*=\s*Get-PowerCfgValue' -and $src -match '\$chkCp\.AC -ge 100')
-Check 'static: AC boost message mentions always-on boost and parking 10' ($src -match 'AC: boost on aina käytettävissä' -and $src -match 'core parking -minimi 10 %')
-Check 'static: min-state verification expects 80' ($src -match '\$chkMin\.AC -ne 80' -and $src -match 'vähimmäistila AC ei ole 80 %')
+# Uusi kierros: AC-minimi 5 %, EPP 25 %, core parking pois AC:lla, overlay, RTX, RAM, bloat, palvelut, käsintyöt.
+Check 'static: AC min state 5 %, DC 5 %' ($src -match "893dee8e-2bef-41e0-89c6-b55d0929964c' -AC 5 -DC 5")
+Check 'static: AC core parking 100 % (off), DC 10 %' ($src -match "0cc5b647-c1df-4637-891a-dec35c318583' -AC 100 -DC 10")
+Check 'static: core parking read back and warned if AC below 100' ($src -match '\$chkCp\s*=\s*Get-PowerCfgValue' -and $src -match '\$chkCp\.AC -lt 100')
+Check 'static: AC boost message mentions always-on boost, min 5, parking off' ($src -match 'AC: boost on aina käytettävissä' -and $src -match 'Minimi 5 %' -and $src -match 'Core parking on AC:lla pois \(100 %\)')
+Check 'static: min-state verification expects 5' ($src -match '\$chkMin\.AC -ne 5' -and $src -match 'vähimmäistila AC ei ole 5 %')
+Check 'static: EPP verification warns over 35' ($src -match '\$chkEpp\.AC -gt 35')
 Check 'static: no stale AC min 70 % text' (-not ($src -match 'AC-minimi 70 %|minimi 70 %|min 70 %|AC: 70 %|V = 70;|-ne 70\b'))
-Check 'static: old AC 5 % min state removed' (-not ($src -match "893dee8e-2bef-41e0-89c6-b55d0929964c' -AC 5"))
+Check 'static: old AC 80 % min state removed' (-not ($src -match "893dee8e-2bef-41e0-89c6-b55d0929964c' -AC 80|V = 80;|Vähimmäistila 80|minimi 80 %|AC: 80 %|min 80 %|AC-minimi 80 %|-ne 80\b"))
 Check 'static: "150 %" explained as boost clock, not setting' ($src -match '"150 %" ei ole asetus' -and $src -match '4\.3 -> 5\.0 GHz')
 Check 'static: no power percentage over 100' ((@([regex]::Matches($src, '-(?:AC|DC)\s+(\d+)') | ForEach-Object { [int]$_.Groups[1].Value } | Where-Object { $_ -gt 100 } | Sort-Object -Unique) -join ',') -eq '300,600,900,1200,1800')
 $ovGuidOk = $src.Contains("ded574b5-45a0-4f42-8737-46345c09c238")
@@ -661,15 +728,16 @@ Check 'static: overlay Best performance GUID' $ovGuidOk
 $ovBlockMatch = [regex]::Match($src, "(?s)\`$ovSettings = @\((.*?)\r?\n    \)")
 $ovBlock = if ($ovBlockMatch.Success) { $ovBlockMatch.Groups[1].Value } else { '' }
 Check 'static: overlay has 9 processor settings' (([regex]::Matches($ovBlock, "S = '[0-9a-f-]{36}'; V = \d+;")).Count -eq 9)
-Check 'static: overlay min 80' ($ovBlock -match "893dee8e-2bef-41e0-89c6-b55d0929964c'; V = 80;")
+Check 'static: overlay min 5' ($ovBlock -match "893dee8e-2bef-41e0-89c6-b55d0929964c'; V = 5;")
 Check 'static: overlay max 100' ($ovBlock -match "bc5038f7-23e0-4960-96da-33abaf5935ec'; V = 100;")
 Check 'static: overlay boost aggressive' ($ovBlock -match "be337238-0d82-4146-a960-4f3749d470c7'; V = 2;")
 Check 'static: overlay boost policy 100' ($ovBlock -match "45bcc044-d885-43e2-8605-ee0ec6e96b59'; V = 100;")
-Check 'static: overlay EPP 0' ($ovBlock -match "36687f9e-e3a5-4dbf-b1dc-15eb381c6863'; V = 0;")
+Check 'static: overlay EPP 25' ($ovBlock -match "36687f9e-e3a5-4dbf-b1dc-15eb381c6863'; V = 25;")
 Check 'static: overlay freq cap 0' ($ovBlock -match "75b0ae3f-bce0-45a7-8c89-c9611c25e100'; V = 0;")
 Check 'static: overlay C-states 0' ($ovBlock -match "5d76a2ca-e8c0-402f-a133-2158492d58ad'; V = 0;")
-Check 'static: overlay core parking 10 (not 100)' ($ovBlock -match "0cc5b647-c1df-4637-891a-dec35c318583'; V = 10;")
-Check 'static: no core parking 100 anywhere' (-not ($src -match "0cc5b647[^\r\n]*\b100\b"))
+Check 'static: overlay core parking 100 (AC off)' ($ovBlock -match "0cc5b647-c1df-4637-891a-dec35c318583'; V = 100;")
+Check 'static: no AC core parking 10 left' (-not ($src -match "0cc5b647[^\r\n]*-AC 10\b") -and -not ($ovBlock -match "0cc5b647[^\r\n]*V = 10;"))
+Check 'static: DC core parking stays 10 (not 100)' (-not ($src -match "0cc5b647[^\r\n]*-AC 100 -DC 100"))
 Check 'static: overlay active cooling 1' ($ovBlock -match "94d3a615-a899-4ac5-ae2b-e4d8f634367f'; V = 1;")
 Check 'static: overlay settings applied via helper' ($src -match 'Set-PowerOverlayAcValue -Overlay \$overlayMaxGuid -Sub \$subProc -Setting \$ovItem\.S -Value \$ovItem\.V')
 Check 'static: overlay old values tracked for RESTORE' ($src -match '\$script:OverlayValueRestore\.Add\(' -and $src -match '\$ovKeyPath = \$script:PowerSchemesReg')
@@ -720,11 +788,12 @@ Check 'static: TdrDelay never written' (-not ($src -match '(?i)Set-Reg[^\r\n]*Td
 Check 'static: no MSR/clock-lock tools' (-not ($src -match '(?i)WinRing0|Inspector\.exe|Ryzen Master|ammeter|smucmd'))
 Check 'static: no powercfg writes with 150' (-not ($src -match '/set(ac|dc)valueindex[^\r\n]*\s150\b'))
 
-# Palvelut: 40 kohdetta, ei suojattuja palveluja.
+# Palvelut: 42 kohdetta, ei suojattuja palveluja.
 $svcMatch = [regex]::Match($src, '(?s)\$svcTrim = \[ordered\]@\{(.*?)\r?\n    \}')
 $svcBlock = if ($svcMatch.Success) { $svcMatch.Groups[1].Value } else { '' }
 Check 'static: svcTrim block found' ($svcBlock.Length -gt 100)
-Check 'static: svcTrim has 41 services' (([regex]::Matches($svcBlock, "(?m)^\s*'[^']+'\s*=")).Count -eq 41)
+Check 'static: svcTrim has 42 services' (([regex]::Matches($svcBlock, "(?m)^\s*'[^']+'\s*=")).Count -eq 42)
+Check 'static: SmsRouter in svcTrim' ($svcBlock -match "'SmsRouter'\s*=")
 Check 'static: svcTrim has new services' ($svcBlock -match "'AJRouter'" -and $svcBlock -match "'diagsvc'" -and $svcBlock -match "'NvTelemetryContainer'")
 Check 'static: svcTrim has new background services (diaghub/CscService/Wecsvc/lfsvc)' ($svcBlock -match "'diagnosticshub\.standardcollector\.service'" -and $svcBlock -match "'CscService'" -and $svcBlock -match "'Wecsvc'" -and $svcBlock -match "'lfsvc'")
 Check 'static: svcTrim has earlier new services' ($svcBlock -match "'PcaSvc'" -and $svcBlock -match "'WerSvc'" -and $svcBlock -match "'DPS'" -and $svcBlock -match "'PushToInstall'" -and $svcBlock -match "'stisvc'")
@@ -737,7 +806,8 @@ Check 'static: new tasks present' ($src -match 'StartupAppTask' -and $src -match
 $taskMatch = [regex]::Match($src, '(?s)\$taskTrim\s*=\s*\[?ordered\]?@\{(.*?)\r?\n    \}')
 $taskBlock = if ($taskMatch.Success) { $taskMatch.Groups[1].Value } else { '' }
 Check 'static: taskTrim block found' ($taskBlock.Length -gt 100)
-Check 'static: taskTrim has 33 tasks' (([regex]::Matches($taskBlock, "(?m)^\s*'[^']+'\s*=")).Count -eq 33)
+Check 'static: taskTrim has 36 tasks' (([regex]::Matches($taskBlock, "(?m)^\s*'[^']+'\s*=")).Count -eq 36)
+Check 'static: new safe tasks (Metadata Refresh, Diagnosis Scheduled, WDI ResolutionHost)' ($taskBlock -match 'Device Setup\\Metadata Refresh' -and $taskBlock -match 'Windows\\Diagnosis\\Scheduled' -and $taskBlock -match 'WDI\\ResolutionHost')
 Check 'static: telemetry tasks added (Device census, OneSettings, FeatureConfig, SQM, Sustainability)' ($taskBlock -match 'Device Information\\Device User' -and $taskBlock -match 'OneSettings\\RefreshCache' -and $taskBlock -match 'UsageDataFlushing' -and $taskBlock -match 'UsageDataReporting' -and $taskBlock -match 'BootstrapUsageDataReporting' -and $taskBlock -match 'PI\\Sqm-Tasks' -and $taskBlock -match 'SustainabilityTelemetry')
 Check 'static: Sysmain tasks added' ($taskBlock -match 'Sysmain\\ResPriStaticDbSync' -and $taskBlock -match 'Sysmain\\WsSwapAssessmentTask')
 Check 'static: NVIDIA telemetry tasks merged dynamically (NvTm only)' ($src.Contains("if (`$name -notmatch '^NvTm(Rep|Mon|CR)') { continue }") -and $src.Contains("Add-NvidiaTelemetryTasks -TaskTrim `$taskTrim -Tasks `$nvRootTasks") -and $src.Contains("if (`$script:HasNvidia) {"))
@@ -779,13 +849,26 @@ Check 'static: AMD chipset driver advice present' ($src -match 'AMD Chipset Driv
 Check 'static: mouse enhance pointer precision off' ($src -match "N = 'MouseSpeed';\s*V = '0'" -and $src -match "N = 'MouseThreshold1';\s*V = '0'" -and $src -match "N = 'MouseThreshold2';\s*V = '0'")
 Check 'static: HAGS on (HwSchMode=2)' ($src -match "Name 'HwSchMode' -Value 2")
 Check 'static: background apps per-app (Disabled/DisabledByUser, function + root)' ($src -match 'Set-BackgroundAppState -Root \$bgaRoot' -and $src -match "Name 'Disabled' -Value 1" -and $src -match "Name 'DisabledByUser' -Value 1" -and $src -match 'Get-ChildItem -LiteralPath \$Root -ErrorAction Stop' -and $src -match 'Select-BackgroundAppEntries -Keys')
-Check 'static: BackgroundAppGlobalToggle=0' ($src -match "Search' -Name 'BackgroundAppGlobalToggle' -Value 0")
+Check 'static: per-app state call with legacy-gated reset' ($src -match 'Set-BackgroundAppState -Root \$bgaRoot -DenyList \$bgaDeny -EnsureDenyKeys -ResetNonDenied:\$bgaLegacy -OnWarning \$bgaWarn')
+Check 'static: no ForceDeny policy written (Settings UI stays visible)' (-not ($src -match "LetAppsRunInBackground_ForceDenyTheseApps' -Value") -and -not ($src -match "AppPrivacy' -Name 'LetAppsRunInBackground' -Value") -and -not ($src -match "Policies\\\\Microsoft\\\\Windows\\\\AppPrivacy' -Name 'LetAppsRunInBackground' -Value"))
+Check 'static: selective deny functions present and used' ($src -match 'function Get-BackgroundAppDenyList' -and $src -match 'function Test-BackgroundAppDenied' -and $src -match 'function Test-HpBloatApp' -and $src -match 'Test-HpBloatApp \$base' -and $src -match 'if \(Test-HpBloatApp \$Name\) \{ return \$true \}')
+Check 'static: deny list resets non-listed apps (0/0) only with ResetNonDenied and skips already allowed' ($src -match "Name 'Disabled' -Value 0" -and $src -match "Name 'DisabledByUser' -Value 0" -and $src -match '\$wasDisabled' -and $src -match '\} elseif \(\$ResetNonDenied\) \{')
+Check 'static: HP bloat guard protects OMEN/Hotkey/Diagnostics in Test-HpBloatApp' ($src -match "GamingHub\|OmenCommandCenter\|HPHotkey\|HPSystemEventUtility\|HPPCHardwareDiagnostics")
 Check 'static: HttpAcceptLanguageOptOut=1' ($src -match "User Profile' -Name 'HttpAcceptLanguageOptOut' -Value 1")
 Check 'static: VisualFXSetting=2 and MinAnimate=0' ($src -match "VisualEffects' -Name 'VisualFXSetting' -Value 2" -and $src -match "WindowMetrics' -Name 'MinAnimate' -Value '0'")
 Check 'static: PrintNotify service in svcTrim' ($svcBlock -match "'PrintNotify'\s*=")
 Check 'static: Ohman download verified (SHA-256, PE, no auto-run)' ($src -match 'api\.github\.com/repos/P4R1H/ohman/releases/latest' -and $src -match 'Select-OhmanAsset -Release' -and $src -match 'Get-FileSha256Hex -Path' -and $src -match 'SHA-256 ei täsmää' -and $src -match 'Test-PeFile -Path \$ohTmp' -and $src -match 'Ohman EI käynnistynyt automaattisesti')
 Check 'static: Ohman not started automatically' (-not ($src -match 'Start-Process[^\r\n]*Ohman'))
 Check 'static: XMP/EXPO not in Victus BIOS documented' ($src -match 'XMP/EXPO' -and $src -match 'ei ole XMP/EXPO-asetusta')
+
+# Uusi kierros 4: valikoiva taustasovellusesto, uudet turvalliset tweakit, AC-asetukset.
+Check 'static: Chat icon policy (ChatIcon=3)' ($src -match "Windows Chat' -Name 'ChatIcon' -Value 3")
+Check 'static: search highlights policy' ($src -match "N = 'EnableDynamicContentInWSB'; V = 0;")
+Check 'static: device metadata companion auto-install blocked (policy + local key)' ($src -match "Policies\\Microsoft\\Windows\\Device Metadata' -Name 'PreventDeviceMetadataFromNetwork' -Value 1" -and $src -match "CurrentVersion\\Device Metadata' -Name 'PreventDeviceMetadataFromNetwork' -Value 1")
+Check 'static: transparency effects off' ($src -match "Themes\\Personalize' -Name 'EnableTransparency' -Value 0")
+Check 'static: refresh rate check present and warns only for active adapter' ($src -match 'CurrentRefreshRate' -and $src -match 'MaxRefreshRate' -and $src -match 'NÄYTÖN TAATUUS' -and $src -match 'Virkistystaajuus' -and $src -match 'CurrentHorizontalResolution -gt 0\) -and \$curHz -lt \$maxHz')
+Check 'static: no stale all-background-apps-off claim in script' (-not ($src -match 'taustasovellukset \(UWP/Store\) pois kaikilta' -or $src -match 'Taustasovellusten esto \(UWP/Store\) koskee kaikkia' -or $src -match 'on estetty kaikilta, myös Microsoftin omilta' -or $src -match 'Taustasovellukset \(UWP/Store\) pois kaikilta'))
+Check 'static: no ForceDeny policy claim left in script text' (-not ($src -match 'ForceDeny-lista') -and -not ($src -match 'ForceDeny -lista') -and -not ($src -match 'per-app ForceDeny'))
 
 # ---- Yhteenveto ----
 Write-Host ''
