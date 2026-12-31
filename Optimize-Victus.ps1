@@ -53,8 +53,10 @@
     5.  Power Throttling PÄÄLLE (PowerThrottlingOff=0): taustalla olevat selaimet ja
         sovellukset ajetaan EcoQoS-tilassa, jotta peli saa koneen. Selainten tausta-ajo
         suljetaan; TRIM varmistetaan päälle; muistin pakkaus ja sivutiedosto kuntoon.
-    6.  Verkko: TCP ACK / Nagle ja TCP-heuristiikka pois, verkkokorttien virransäästö
-        (EEE, Green Ethernet, packet coalescing...) ja keskeytysten moderointi pois, RSS päälle.
+    6.  Verkko: TCP ACK / Nagle ja TCP-heuristiikka pois, TCP-autotuning normal, verkkokorttien
+        virransäästö (EEE, Green Ethernet, packet coalescing, Wi-Fi: Selective Suspend,
+        U-APSD, Device Sleep on Disconnect) ja keskeytysten moderointi pois, RSS päälle.
+        Wi-Fi:n virransäästö pois myös akulla (max suorituskyky aina). DNS:ään ei kosketa.
         Hiiren "Enhance pointer precision" pois (MouseSpeed/Threshold1/Threshold2 = 0).
     7.  Mainokset, ehdotukset, telemetria, Widgets/Copilot/Spotlight-politiikat, OneSettings-
         ja virheraportointihaut, syötteen/puheen keruu, Start-valikon suositukset, käynnistysviive
@@ -63,8 +65,11 @@
         sovellus, HP:n mainossovellukset...): globaali taustakytkin palautetaan sallivaksi,
         vanha kaikki estävä politiikka poistetaan ja estolistan sovellukset estetään
         sovelluskohtaisilla Disabled/DisabledByUser-arvoilla (ei politiikkaa, jotta
-        Asetusten Taustasovellusten käyttöoikeudet pysyvät näkyvissä). Store, Xbox/Game Pass, Kuvat, Kamera, Muistio, Laskin,
-        Shell, Turvallisuus, Quick Assist, työ-Teams ja muut tärkeät sovellukset saavat toimia
+        Asetusten Taustasovellusten käyttöoikeudet pysyvät näkyvissä). Käyttäjän pyynnöstä
+        taustalta estetään myös Xbox/Game Pass -osat, Kuvat, Kamera, Muistio, Laskin,
+        Turvallisuus, Shell, Start, Haku, kehykset, koodekit, Quick Assist, työ-Teams ja
+        HP:n OMEN Gaming Hub, HP Hotkey, System Event Utility ja HP PC Hardware Diagnostics
+        (vain tausta-ajo; sovellus toimii etualalla). Store ja App Installer saavat toimia
         taustalla. Privacy & security -general-kytkimet (kieliluettelo yms.) pois ja
         Suorituskykyasetukset (system.cpl): paras suorituskyky -visuaalitehoste + läpinäkyvyys
         pois. Selainten tausta-ajo, startup boost ja verkkosivujen esilataus pois.
@@ -111,12 +116,15 @@
     - EI ylikellota GPU:ta, CPU:ta eikä NPU:ta, ei lukitse kelloja eikä pakota tehorajaa
       (kannettavan VBIOS ja HP:n firmware hallitsevat niitä; Afterburnerilla voi säätää GPU:ta
       käsin omalla vastuulla). NPU:n xrt-smi performance -tila on tuettu tapa.
-    - Taustasovelluksista estetään vain turhat (kohta 10i): globaali "Let apps run in the
-      background" -kytkin on päällä eikä kaikkia Store-sovelluksia estetä. Estettävät ovat
-      bloat-/mainossovelluksia (esim. Bing-uutiset ja -sää, Get Help, Feedback Hub, Solitaire,
-      Your Phone/Cross Device, Copilot, Widgets, AI Hub, vanha Xbox-sovellus, HP:n
-      mainossovellukset). Store, Xbox/Game Pass -osat, Kuvat, Kamera, Muistio, Laskin,
-      Turvallisuus, Shell, Start, Haku ja muut tärkeät sovellukset saavat toimia taustalla.
+    - Taustasovelluksista estetään estolistan sovellukset (kohta 10i): globaali "Let apps run
+      in the background" -kytkin on päällä eikä kaikkia Store-sovelluksia estetä. Estettävät
+      ovat bloat-/mainossovelluksia (esim. Bing-uutiset ja -sää, Get Help, Feedback Hub,
+      Solitaire, Your Phone/Cross Device, Copilot, Widgets, AI Hub, vanha Xbox-sovellus,
+      HP:n mainossovellukset). Lisäksi taustalta estetään Xbox/Game Pass -osat,
+      Kuvat, Kamera, Muistio, Laskin, Turvallisuus, Shell, Start, Haku, kehykset, koodekit,
+      Quick Assist, työ-Teams sekä OMEN Gaming Hub, HP Hotkey, System Event Utility ja
+      HP PC Hardware Diagnostics. Estot koskevat vain tausta-ajoa: sovellukset käynnistyvät
+      ja toimivat etualalla normaalisti. Store ja App Installer saavat toimia taustalla.
       Aiemman version kaikki taustasovellukset estänyt asetus (GlobalUserDisabled=1,
       LetAppsRunInBackground=2, BackgroundAppGlobalToggle=0) puretaan tässä ajossa:
       globaalit arvot palautetaan salliviksi ja politiikka poistetaan (sitä ei aseteta,
@@ -784,11 +792,12 @@ function Get-NicAdvancedTarget {
     $offKeywords = @(
         '*InterruptModeration', 'InterruptModeration', '*EEE', 'EEE', 'AdvancedEEE', 'EEELinkAdvertisement',
         '*GreenEthernet', 'GreenEthernet', 'GigaLite', '*PacketCoalescing', 'PacketCoalescing',
-        'PowerSaveMode', '*PowerSaveMode', 'ULPMode', '*ULPMode'
+        'PowerSaveMode', '*PowerSaveMode', 'ULPMode', '*ULPMode',
+        '*SelectiveSuspend', 'SelectiveSuspend', '*uAPSD', 'UAPSD', '*DeviceSleepOnDisconnect', 'DeviceSleepOnDisconnect'
     )
     if ($offKeywords -contains $kw) { return 0 }
     if ($kw -eq '*RSS' -or $kw -eq 'RSS') { return 1 }
-    if ($dn -match '(?i)energy.?efficient|\bEEE\b|green ethernet|gigabit lite|power saving|ultra low power|virransääst|energiatehokas|interrupt moderation|keskeytyksen moderointi|packet coalescing|pakettien yhdist') { return 0 }
+    if ($dn -match '(?i)energy.?efficient|\bEEE\b|green ethernet|gigabit lite|power saving|ultra low power|virransääst|energiatehokas|interrupt moderation|keskeytyksen moderointi|packet coalescing|pakettien yhdist|selective suspend|u-apsd|uapsd|wmm power save|sleep on disconnect|valikoiva keskeytys') { return 0 }
     return $null
 }
 # --- PALAUTUSSKRIPTIN RAKENTAJA ------------------------------------------------------------
@@ -1683,8 +1692,8 @@ if ($AuditOnly -or $scheme) {
         -Label 'Näytön sammutus (s)' -Why 'AC: 10 min, akku: 5 min.'
     Set-PowerCfgValue -Scheme $scheme -Sub $subSleep -Setting '29f6c1db-86da-48c5-9fdb-f2b67b1f44da' -AC 1800 -DC 900 `
         -Label 'Lepotila (s)' -Why 'AC: 30 min, akku: 15 min. (Modern Standby voi ohittaa tämän.)'
-    Set-PowerCfgValue -Scheme $scheme -Sub $subWireless -Setting '12bbebe6-58d6-4636-95bb-3217ef867c1a' -AC 0 -DC 2 `
-        -Label 'Wi-Fi:n virransäästö' -Why 'AC: max suorituskyky (pienempi viive), akku: keskitason säästö.'
+    Set-PowerCfgValue -Scheme $scheme -Sub $subWireless -Setting '12bbebe6-58d6-4636-95bb-3217ef867c1a' -AC 0 -DC 0 `
+        -Label 'Wi-Fi:n virransäästö' -Why 'AC ja akku: max suorituskyky (0 = ei Wi-Fi:n virransäästöä -> pienempi viive ja suurempi nopeus).'
 
     if (-not $AuditOnly -and $scheme) {
         & powercfg /setactive $scheme 2>$null | Out-Null
@@ -2298,9 +2307,28 @@ if ($AuditOnly) {
     }
 }
 
+# 8b2. TCP-vastaanottoikkunan automaattisäätö varmistetaan normaaliksi (Windowsin oletus,
+# täysi kaistanleveys; jotkut "optimoijat" sammuttavat tämän). Ei koske DNS:ään.
+if ($AuditOnly) {
+    Write-Log '   [TULISI   ] netsh int tcp set global autotuninglevel=normal' -Color DarkGray
+} else {
+    try {
+        $aOut = ((& netsh int tcp set global autotuninglevel=normal 2>&1) -join ' ').Trim()
+        if ($LASTEXITCODE -eq 0) {
+            Write-Log '   [OK - VALMIS] TCP-autotuning: normal (täysi vastaanottoikkuna, ei rajoitusta).' -Color DarkGray
+        } else {
+            Write-Log ("   [HUOM] TCP-autotuning: {0}" -f $aOut) -Color Yellow
+        }
+    } catch {
+        Write-Log ("   [HUOM] TCP-autotuning: {0}" -f $_.Exception.Message) -Color Yellow
+    }
+}
+
 # 8c. Verkkokorttien ajuriasetukset (NetAdapter-cmdletit, ei arvattuja rekisterinimiä).
 # - Virransäästö pois: Energy Efficient Ethernet / Green Ethernet / Gigabit Lite /
-#   Packet Coalescing / Power Saving Mode. Nämä herättävät kortin viiveellä -> nykiviä pingejä.
+#   Packet Coalescing / Power Saving Mode sekä Wi-Fi:ssä Selective Suspend, U-APSD
+#   (WMM Power Save) ja Device Sleep on Disconnect. Nämä herättävät kortin viiveellä
+#   -> nykiviä pingejä ja pienempi Wi-Fi-nopeus.
 # - Keskeytysten moderointi pois: kortti ilmoittaa paketeista heti (hieman enemmän CPU:ta).
 # - Receive Side Scaling (RSS) päälle: pakettien käsittely jakautuu usealle ytimelle.
 # Asetukset kirjoitetaan ajurin rekisteriarvoina (0/1), joten ne toimivat myös suomenkielisessä
@@ -2618,9 +2646,12 @@ Set-Reg -Path 'HKCU:\Control Panel\Desktop' -Name 'MenuShowDelay' -Value '0' -Ty
 #   4) muiden sovellusten Disabled/DisabledByUser-arvot nollataan VAIN, jos vanha kaikki
 #      estävä tila oli päällä (kertaluonteinen siivous). Sen jälkeen käyttäjän omat
 #      valinnat säilyvät eivätkä seuraavat ajot koske niihin.
-# Estolista on Get-BackgroundAppDenyList-funktiossa. Se sisältää vain bloat-/mainos-/
-# turhasovelluksia. Store, Xbox/Game Pass, Kuvat, Kamera, Muistio, Laskin, Turvallisuus,
-# Shell, Start, Haku, kehyspaketit, koodekit, Quick Assist ja työ-Teams EIVÄT ole listalla.
+# Estolista on Get-BackgroundAppDenyList-funktiossa. Se sisältää bloat-/mainos-/
+# turhasovellukset JA käyttäjän pyynnöstä myös Xbox/Game Pass -osat, Kuvat, Kamera,
+# Muistio, Laskin, Turvallisuus, Shell, Start, Haku, kehyspaketit, koodekit, Quick Assist,
+# työ-Teams sekä HP:n OMEN Gaming Hubin, HP Hotkey -sovelluksen, System Event Utilityn ja
+# HP PC Hardware Diagnosticsin. Estot koskevat vain tausta-ajoa: sovellus käynnistyy ja
+# toimii etualalla normaalisti. Store ja App Installer (winget) EIVÄT ole listalla.
 # Vanha kaikki estävä tila tunnistetaan ENNEN kuin se korjataan. Vain silloin palautetaan
 # kertaalleen ne muut sovellukset, jotka aiempi versio ehti estää. Käyttäjän itse myöhemmin
 # estämiin sovelluksiin ei sen jälkeen enää kosketa.
@@ -2662,15 +2693,18 @@ function Test-HpBloatApp {
     param([string]$Name)
     if ([string]::IsNullOrWhiteSpace($Name)) { return $false }
     if ($Name -notmatch '^AD2F1837\.') { return $false }
-    # Tärkeät HP-sovellukset eivät ole bloatia (varmistus myös taustasovellusten estolistalle).
+    # Tärkeät HP-sovellukset eivät ole bloatia (varmistus debloatille; taustasovellusesto
+    # lisää ne erikseen nimellä estolistaansa).
     if ($Name -match '(?i)GamingHub|OmenCommandCenter|HPHotkey|HPSystemEventUtility|HPPCHardwareDiagnostics') { return $false }
     return ($Name -match '(?i)HPSupportAssistant|myHP|HPDocumentation|HPQuickDrop|HPPrivacySettings|HPWelcome|HPAnalytics|HPConnectedDrive|HPPrinterControl|HPSmart|HPSureClick|HPAudioSwitch|HPDisplayControl|HPConnectionOptimizer|HPPowerManager|HPNotices|HPInsights|HPCMS|HPSystemInfo|HPJumpStart|HPConnectedMusic|HPWorkWell|OMENCamera|OMEN.*Camera|HPAIExperienceCenter|HPConnectedPhoto|HPDesktopSupportUtilities|HPEasyClean|HPFileViewer|HPRegistration')
 }
 
-# Palauttaa ne Store-/UWP-sovellukset, joilta tausta-ajo estetään. Vain turhat: uutiset, sää,
-# pelit, mainokset, pois siivottavat/vanhat Microsoft-sovellukset, AI-/Widgets-/puhelinbloat.
-# Tärkeät sovellukset (Store, Xbox/Game Pass, Kuvat, Kamera, Muistio, Laskin, Shell, Haku,
-# Turvallisuus, Quick Assist, työ-Teams, koodekit, kehykset) EIVÄT ole listalla.
+# Palauttaa ne Store-/UWP-sovellukset, joilta tausta-ajo estetään: uutiset, sää, pelit,
+# mainokset, pois siivottavat/vanhat Microsoft-sovellukset, AI-/Widgets-/puhelinbloat JA
+# käyttäjän pyynnöstä Xbox/Game Pass -osat, Kuvat, Kamera, Muistio, Laskin, Turvallisuus,
+# Shell, Start, Haku, kehykset, koodekit, Quick Assist, työ-Teams sekä HP:n OMEN Gaming Hub,
+# HP Hotkey, System Event Utility ja HP PC Hardware Diagnostics. Nämä estetään vain
+# taustalta; sovellus toimii etualalla normaalisti. Store ja App Installer eivät ole listalla.
 function Get-BackgroundAppDenyList {
     return @(
         'Microsoft.BingNews_8wekyb3d8bbwe'
@@ -2722,6 +2756,48 @@ function Get-BackgroundAppDenyList {
         'Microsoft.LinkedIn_8wekyb3d8bbwe'
         'Clipchamp.Clipchamp_yxz26nhyzhsrt'
         'Microsoft.WindowsCommunicationsApps_8wekyb3d8bbwe'
+        # Xbox / Game Pass -osat (vain tausta-ajo; pelit ja sovellus toimivat etualalla)
+        'Microsoft.GamingApp_8wekyb3d8bbwe'
+        'Microsoft.GamingServices_8wekyb3d8bbwe'
+        'Microsoft.XboxIdentityProvider_8wekyb3d8bbwe'
+        'Microsoft.XboxGamingOverlay_8wekyb3d8bbwe'
+        'Microsoft.XboxGameOverlay_8wekyb3d8bbwe'
+        'Microsoft.Xbox.TCUI_8wekyb3d8bbwe'
+        'Microsoft.XboxSpeechToTextOverlay_8wekyb3d8bbwe'
+        # Windowsin omat sovellukset (vain tausta-ajo)
+        'Microsoft.Windows.Photos_8wekyb3d8bbwe'
+        'Microsoft.WindowsCamera_8wekyb3d8bbwe'
+        'Microsoft.WindowsNotepad_8wekyb3d8bbwe'
+        'Microsoft.WindowsCalculator_8wekyb3d8bbwe'
+        'Microsoft.SecHealthUI_8wekyb3d8bbwe'
+        'MicrosoftCorporationII.QuickAssist_8wekyb3d8bbwe'
+        'MSTeams_8wekyb3d8bbwe'
+        # Shell, Start ja Haku (vain tausta-ajo; käyttöliittymä toimii etualalla)
+        'Microsoft.Windows.ShellExperienceHost_cw5n1h2txyewy'
+        'Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy'
+        'Microsoft.Windows.Search_cw5n1h2txyewy'
+        'MicrosoftWindows.Client.CBS_cw5n1h2txyewy'
+        # Kehyspaketit (eivät ole itsenäisiä sovelluksia; tausta-avain on tehoton eikä riko koodekkeja)
+        'Microsoft.VCLibs.140.00_8wekyb3d8bbwe'
+        'Microsoft.VCLibs.140.00.UWPDesktop_8wekyb3d8bbwe'
+        'Microsoft.NET.Native.Framework.2.2_8wekyb3d8bbwe'
+        'Microsoft.NET.Native.Runtime.2.2_8wekyb3d8bbwe'
+        'Microsoft.UI.Xaml.2.7_8wekyb3d8bbwe'
+        'Microsoft.UI.Xaml.2.8_8wekyb3d8bbwe'
+        # Koodekit (tausta-avain ei estä koodekin käyttöä sovelluksissa)
+        'Microsoft.AV1VideoExtension_8wekyb3d8bbwe'
+        'Microsoft.HEVCVideoExtension_8wekyb3d8bbwe'
+        'Microsoft.HEIFImageExtension_8wekyb3d8bbwe'
+        'Microsoft.VP9VideoExtensions_8wekyb3d8bbwe'
+        'Microsoft.WebMediaExtensions_8wekyb3d8bbwe'
+        'Microsoft.WebpImageExtension_8wekyb3d8bbwe'
+        'Microsoft.RawImageExtension_8wekyb3d8bbwe'
+        'Microsoft.MPEG2VideoExtension_8wekyb3d8bbwe'
+        # HP:n sovellukset (vain tausta-ajo; HSA-palvelut, pikanäppäinajuri ym. jäävät ennalleen)
+        'AD2F1837.OMENCommandCenter_v10z8vjag6ke6'
+        'AD2F1837.HPHotkey_v10z8vjag6ke6'
+        'AD2F1837.HPSystemEventUtility_v10z8vjag6ke6'
+        'AD2F1837.HPPCHardwareDiagnosticsWindows_v10z8vjag6ke6'
     )
 }
 
@@ -2905,7 +2981,6 @@ function Test-BloatAppx {
         'Microsoft.Todos'
         'Microsoft.PowerAutomateDesktop'
         'MicrosoftTeams'
-        'MSTeams'
         'Microsoft.XboxApp'
         'Microsoft.Copilot'
         'Microsoft.Windows.Ai.Copilot.Provider'
@@ -2987,9 +3062,9 @@ if ($SkipDebloat) {
     }
 
     if ($AuditOnly) {
-        Write-Log ("   Poistettavia sovelluksia: {0} (Game Pass/Xbox, Store, OMEN Gaming Hub, kuvat, laskin ja muistio jäävät)." -f $bloatNames.Count) -Color Cyan
+        Write-Log ("   Poistettavia sovelluksia: {0} (Game Pass/Xbox, Store, OMEN Gaming Hub, kuvat, laskin, muistio ja työ-Teams jäävät)." -f $bloatNames.Count) -Color Cyan
     } else {
-        Write-Log ("   Sovelluksia poistettu: {0}. Xbox/Game Pass -osat, Store, OMEN Gaming Hub, kuvat, laskin ja muistio jäivät." -f $removedNow) -Color Cyan
+        Write-Log ("   Sovelluksia poistettu: {0}. Xbox/Game Pass -osat, Store, OMEN Gaming Hub, kuvat, laskin, muistio ja työ-Teams jäivät." -f $removedNow) -Color Cyan
     }
     if (($bloatNames -contains 'MicrosoftWindows.CrossDevice') -or ($script:RemovedApps -contains 'MicrosoftWindows.CrossDevice')) {
         Write-Log '   HUOM: Puhelinintegrointi (Phone Link / Cross Device) ei toimi, koska Cross Device -taustapaketti poistettiin. Asennettavissa Storesta takaisin.' -Color DarkGray
@@ -3615,7 +3690,7 @@ if (-not $AuditOnly -and $script:ManualNotes.Count -gt 0) {
 }
 Write-Host ''
 Write-Host '  JATKOTOIMENPITEET (käsin, 2 minuuttia):' -ForegroundColor Cyan
-Write-Host '   1. Käynnistä kone uudelleen (HAGS, VBS, Fullscreen Optimizations, verkkokorttiasetukset ja Fast Startup tarvitsevat sen).' -ForegroundColor Gray
+Write-Host '   1. Käynnistä kone uudelleen (HAGS, VBS, Fullscreen Optimizations, verkkokorttiasetukset ja Fast Startup tarvitsevat sen). Tarkista sen jälkeen Start-valikko, haku, Wi-Fi-yhteys ja Xbox/Game Pass -kirjautuminen; jos jokin ei toimi, aja RESTORE.ps1 tai palauta kyseisen sovelluksen taustaoikeus Asetuksista.' -ForegroundColor Gray
 Write-Host '   2. Pelaa verkkovirralla ja aseta OMEN Gaming Hubista suorituskykytila (Performance) pelien ajaksi.' -ForegroundColor Gray
 Write-Host '   2b. Virransuunnitelma: HP Victus Ultimate (AC: min 5 %, max 100 %, boost Aggressive, boost-politiikka 100 %, EPP 25 %, core parking pois/100 %) + Asetukset > Virta ja akku > Tehotila: Best performance, Energy Saver pois. NPU: tarkista Tehtävänhallinta > Suorituskyky > NPU0; jos puuttuu, asenna AMD NPU -ajuri (Windows Update > Valinnaiset päivitykset tai HP).' -ForegroundColor Gray
 Write-Host '   2c. RTX 5050: NVIDIA Control Panel > 3D-asetukset > Virranhallintatila = Suosi enimmäissuorituskykyä; Low Latency Mode = On (kilpapelit Ultra). OMEN Gaming Hub: GPU-tila Discrete/MUX jos tarjolla. Peli täydellä polulla: -BoostGameExe "C:\Games\...\peli.exe" (asettaa myös GpuPreference=2).' -ForegroundColor Gray
@@ -3640,7 +3715,8 @@ Write-Host '   - BIOS: ei XMP/EXPO-asetusta eikä muistin taajuuden säätöä. 
 Write-Host '   - OneDrive poistettiin, mutta sen henkilökohtaisia tiedostoja ei poistettu. Poistetut sovellukset eivät palaudu RESTORE.ps1:llä.' -ForegroundColor Gray
 Write-Host '   - TIETOISET VALINNAT: AC-minimi 5 % ja EPP 25 % antavat lepo-ydinten viilentyä, mutta boost on aina käytettävissä (Aggressive, boost-politiikka 100 %, max 100 %, ei taajuuskattoa). Core parking on AC:lla pois (100 %): ytimiä ei parkkeerata, joten herätysviive ei aiheuta mikronykimistä; akulla parking -minimi 10 %. Best performance -overlay saa samat arvot. SvcHost-ryhmitys (8 GB) vähentää prosesseja mutta heikentää palveluiden eristystä. Kaikki palautuvat RESTORE.ps1:llä.' -ForegroundColor Gray
 Write-Host '   - Puhelinintegrointi (Phone Link / Cross Device) poistettiin taustaprosessina; puhelintoiminnot eivät toimi, kunnes asennat Cross Devicen takaisin Storesta (Windows Update voi myös palauttaa sen). Poistetut sovellukset eivät palaudu RESTORE.ps1:llä.' -ForegroundColor Gray
-Write-Host '   - Taustasovellukset: vain turhat estetään (Bing-uutiset/-sää, Get Help, Feedback Hub, Solitaire, Your Phone, Copilot, Widgets, AI Hub, vanha Xbox-sovellus, HP-mainossovellukset...). Globaali kytkin on salliva; Store, Xbox/Game Pass, Kuvat, Kamera, Muistio, Laskin, Shell, Haku, Turvallisuus ja muut tärkeät toimivat taustalla. Aiemman version kaikki estävä säätö puretaan tässä ajossa. Estolista on koodissa Get-BackgroundAppDenyList ja selitetty README:ssä. Selainten tausta-ajo estetään erikseen niiden omilla politiikoilla; käynnistys-sovellukset (Asetukset > Sovellukset > Käynnistys) käydään läpi käsin, koska listalla on myös ajureita, HP:n pikanäppäimiä ja oma fan-control-sovellus.' -ForegroundColor Gray
+Write-Host '   - Taustasovellukset: taustalta estetään turhat bloat-/mainossovellukset JA käyttäjän pyynnöstä Xbox/Game Pass -osat, Kuvat, Kamera, Muistio, Laskin, Turvallisuus, Shell, Start, Haku, kehykset, koodekit, Quick Assist, työ-Teams sekä OMEN Gaming Hub, HP Hotkey, System Event Utility ja HP PC Hardware Diagnostics. Estot koskevat vain tausta-ajoa: sovellukset toimivat etualalla, ja Store sekä App Installer saavat toimia taustalla. Globaali kytkin on salliva; aiemman version kaikki estävä säätö puretaan. Estolista on koodissa Get-BackgroundAppDenyList ja selitetty README:ssä. Selainten tausta-ajo estetään erikseen niiden omilla politiikoilla; käynnistys-sovellukset (Asetukset > Sovellukset > Käynnistys) käydään läpi käsin, koska listalla on myös ajureita, HP:n pikanäppäimiä ja oma fan-control-sovellus.' -ForegroundColor Gray
+Write-Host '   - Wi-Fi: virransäästö pois päältä sekä AC:lla että akulla (max suorituskyky aina) ja ajurin sallimat Wi-Fi-virransäästöt (Selective Suspend, U-APSD, Device Sleep on Disconnect) pois. DNS:ään ei kosketa.' -ForegroundColor Gray
 Write-Host '   - Suorituskykyasetukset (paras suorituskyky, system.cpl) poistavat animaatiot ja varjot: käyttöliittymä on nopeampi, mutta teksti voi näyttää karheammalta, kunnes "Sileät näytön reunat" palautetaan Suorituskykyasetuksista. Palautuu RESTORE.ps1:llä.' -ForegroundColor Gray
 Write-Host '   - Ohman (tuuletinohjaus) ladataan käyttäjän kansioon eikä sitä käynnistetä automaattisesti; se on kolmannen osapuolen sovellus (ei HP:n virallinen). Älä käytä OMEN Gaming Hubin tuuletinohjausta samaan aikaan. RESTORE.ps1 ei poista ladattua Ohman.exe-tiedostoa.' -ForegroundColor Gray
 Write-Host '   - Sijaintipalvelu (lfsvc) ja aikavyöhykkeen automaattipäivitys (Tzautoupdate) ovat pois: automaattinen aikavyöhyke ja sijaintia pyytävät sovellukset eivät toimi. Paikallinen AI-säntä (WSAIFabricSvc) on pois: Copilot-, Recall- ja Click to Do -toiminnot eivät toimi (selaimen Copilot toimii yhä). InventorySvc, whesvc ja wuqisvc (yhteensopivuus-, diagnostiikka- ja käyttötietokeruu; whesvc hoitaa myös energiansäästöautomaation) ovat pois. Virheraportointi on pois (ei automaattisia kaatumisraportteja); OneSettings-politiikka voi estää joidenkin osien dynaamisen konfiguraation (Pro/Enterprise). RESTORE.ps1 palauttaa nämä.' -ForegroundColor Gray

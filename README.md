@@ -70,7 +70,8 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
    - Akulla (DC): prosessori 5–100 %, Efficient Aggressive boost, boost-politiikka 60 %,
      EPP 50 %, core parking -minimi 10 % (vähintään 10 % ytimistä hereillä, muut saavat
      parkkiintua), passiivinen jäähdytys, ASPM L1, levy 20 min,
-     USB-keskeytys sallittu, näyttö 5 min, lepo 15 min, langaton säästö.
+     USB-keskeytys sallittu, näyttö 5 min, lepo 15 min, langaton maksimiteho
+     (virransäästö pois myös akulla).
    - Asetukset luetaan ja tarkistetaan suoraan rekisteristä (`PowerSchemes`), joten myös
      piilotetut asetukset näkyvät. Virtatila (AC/DC) tunnistetaan `root\WMI`
      `BatteryStatus.PowerOnline` -arvosta; varalla on `Win32_Battery` (1 = purkaa,
@@ -135,9 +136,11 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
      ja ajastettu TRIM-tehtävä (`\Microsoft\Windows\Defrag\ScheduledDefrag`) pidetään päällä.
    - Muistin pakkaus ja sivutiedosto tarkistetaan; rikkinäinen sivutiedosto korjataan
      automaattiseksi (ei koskaan poisteta).
-6. **Verkko, hiiri ja näppäimistö:**
-   - TCP: `TcpAckFrequency=1`, `TCPNoDelay=1` jokaiselle liitännälle ja TCP-heuristiikka pois
-     (`netsh int tcp set heuristics disabled`). DNS:ään ei kosketa.
+6. **Verkko, Wi-Fi, hiiri ja näppäimistö:**
+   - TCP: `TcpAckFrequency=1`, `TCPNoDelay=1` jokaiselle liitännälle, TCP-heuristiikka pois
+     (`netsh int tcp set heuristics disabled`) ja vastaanottoikkunan automaattisäätö
+     varmistetaan normaaliksi (`netsh int tcp set global autotuninglevel=normal`).
+     **DNS:ään ei kosketa** (ei palvelimia, DoH:ta eikä hosts-tiedostoa).
    - Verkkokortit (NetAdapter-cmdletit, fyysiset kortit): virransäästö pois päältä
      (Energy Efficient Ethernet / Green Ethernet / Gigabit Lite / Packet Coalescing /
      Power Saving Mode, kun kortti tukee 0/1-asetusta), keskeytysten moderointi pois
@@ -145,6 +148,12 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
      "Salli tietokoneen sammua virran säästämiseksi" pois (WMI `MSPower_DeviceEnable`).
      Asetukset kirjoitetaan ajurin rekisteriarvoina, joten ne toimivat suomenkielisessä
      Windowsissa; ne tulevat voimaan uudelleenkäynnistyksellä.
+   - **Wi-Fi aina maksimisuorituskykyyn:** virtasuunnitelman Wi-Fi:n virransäästö on 0
+     (Maximum Performance) sekä AC:lla että akulla (aiemmin akulla 2 = keskitason säästö).
+     Lisäksi ajurin sallimat 0/1-virransäästöt laitetaan pois: Selective Suspend,
+     U-APSD (WMM Power Save), Device Sleep on Disconnect ja muut power saving -nimet.
+     Moniarvoisiin asetuksiin (kanava, kaistanleveys, lähetysteho, roaming) ei kosketa,
+     koska oikea arvo riippuu reitittimestä. DNS:ää ei muuteta.
    - **Hiiren "Enhance pointer precision" pois** (`HKCU\Control Panel\Mouse`: `MouseSpeed`,
      `MouseThreshold1`, `MouseThreshold2` = `"0"`). Raw input -peleissä tällä ei ole vaikutusta,
      mutta työpöydällä ja vanhemmissa peleissä hiiri liikkuu lineaarisesti ilman kiihdytystä.
@@ -193,44 +202,65 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
    Arvo on `Control`-avaimen juuressa, joten koko avainta **ei** varmuuskopioida (se
    sisältäisi mm. `Lsa`- ja `SecurityProviders`-avaimet); `RESTORE.ps1` palauttaa vain
    tämän yksittäisen arvon arvotasolla.
-   **Taustasovellukset: vain turhat estetään (kohta 10i).** Globaali kytkin on salliva
-   (`GlobalUserDisabled=0`, `Search\BackgroundAppGlobalToggle=1`), joten Store-sovellusten
-   tausta-ajo ei ole kokonaan pois. Politiikkaa `LetAppsRunInBackground` **ei aseteta**:
-   jo pelkkä asetettu politiikka piilottaa sovelluskohtaiset Taustasovellusten käyttöoikeudet
-   Asetuksista (myös Pro-versiossa), ja vanha kaikki estävä arvo 2 poistetaan, jolloin
-   palataan oletukseen (käyttäjä päättää). Estolista (`Get-BackgroundAppDenyList`, 49 paketin
-   perhenimeä) sisältää vain bloat-/mainos-/turhasovellukset: Bing-uutiset, -sää, -rahoitus,
-   -urheilu, -haku, -kääntäjä ja -matkat, Get Help, Get Started, 3D Viewer, Office Hub,
-   Solitaire, Mixed Reality, People, vanha Skype, Feedback Hub, Kartat, Zune Music/Video,
-   Herätyskello, Microsoft Family, DevHome, Sticky Notes, Journal, Ääninauhuri, Todos, Power
-   Automate, vanha Teams (consumer), vanha Xbox-sovellus, Copilot ja Copilot-lisäosat, AI Hub,
-   M365 Companions, PC Manager, StartExperiences, Widgets-paketit, WebExperience, Whiteboard,
-   Network Speed Test, OneConnect, Outlook for Windows, Your Phone, Cross Device, Wallet,
-   LinkedIn, Clipchamp ja vanha Sähköposti/Kalenteri. Lisäksi HP:n mainossovellukset (esim.
-   HP Support Assistant, myHP) tunnistetaan samalla `Test-HpBloatApp`-säännöllä kuin
-   debloatissa; OMEN Gaming Hub, HP Hotkey, System Event Utility ja HP PC Hardware Diagnostics
-   on suojattu erikseen. **Store, Xbox/Game Pass -osat, Kuvat, Kamera, Muistio, Laskin,
-   Turvallisuus, Shell, Start, Haku, kehyspaketit, koodekit, Quick Assist ja työ-Teams
-   (MSTeams) eivät ole listalla.** Estot kirjoitetaan sovelluskohtaisiin avaimiin
-   (`BackgroundAccessApplications\<paketti>`: `Disabled=1`, `DisabledByUser=1`; sama asia kuin
-   Asetukset > Sovellukset > Asennetut sovellukset > sovellus > ... > Lisäasetukset >
-   Taustasovellusten käyttöoikeudet = Never). Puuttuvat estolistan avaimet luodaan valmiiksi,
-   jotta esto toimii myös sovelluksilla, joita ei vielä ole asennettu. Tämä toimii sekä Home-
-   että Pro-versiossa eikä piilota Asetuksia. Aiempien versioiden kaikki estänyt asetus
+   **Taustasovellukset: estolista estetään taustalta (kohta 10i).** Globaali kytkin on
+   salliva (`GlobalUserDisabled=0`, `Search\BackgroundAppGlobalToggle=1`). Politiikkaa
+   `LetAppsRunInBackground` **ei aseteta**: jo pelkkä asetettu politiikka piilottaisi
+   sovelluskohtaiset Taustasovellusten käyttöoikeudet Asetuksista (myös Pro-versiossa), ja
+   vanha kaikki estävä arvo 2 poistetaan. Estolista (`Get-BackgroundAppDenyList`, 85 paketin
+   perhenimeä) sisältää:
+   - bloat-/mainos-/turhasovellukset: Bing-uutiset, -sää, -rahoitus, -urheilu, -haku,
+     -kääntäjä ja -matkat, Get Help, Get Started, 3D Viewer, Office Hub, Solitaire, Mixed
+     Reality, People, vanha Skype, Feedback Hub, Kartat, Zune Music/Video, Herätyskello,
+     Microsoft Family, DevHome, Sticky Notes, Journal, Ääninauhuri, Todos, Power Automate,
+     vanha Teams (consumer), vanha Xbox-sovellus, Copilot ja Copilot-lisäosat, AI Hub,
+     M365 Companions, PC Manager, StartExperiences, Widgets-paketit, WebExperience,
+     Whiteboard, Network Speed Test, OneConnect, Outlook for Windows, Your Phone, Cross
+     Device, Wallet, LinkedIn, Clipchamp ja vanha Sähköposti/Kalenteri; sekä HP:n
+     mainossovellukset `Test-HpBloatApp`-säännöllä (esim. HP Support Assistant, myHP);
+   - **Xbox/Game Pass -osat** (Xbox-sovellus, Gaming Services, Xbox Identity Provider,
+     Game Bar / XboxGamingOverlay, XboxGameOverlay, Xbox TCUI, Xbox Speech-to-Text);
+   - **Kuvat, Kamera, Muistio, Laskin, Windows Security (`SecHealthUI`), Quick Assist ja
+     työ-Teams (`MSTeams`)**;
+   - **Shell, Start ja Haku** (`ShellExperienceHost`, `StartMenuExperienceHost`,
+     `Microsoft.Windows.Search`, `MicrosoftWindows.Client.CBS`);
+   - **kehyspaketit** (VCLibs, .NET Native, UI.Xaml) ja **koodekit** (AV1, HEVC, HEIF,
+     VP9, WebMedia, WebP, RAW, MPEG-2);
+   - **HP:n sovellukset:** OMEN Gaming Hub, HP Hotkey, System Event Utility ja HP PC
+     Hardware Diagnostics.
+   Estot kirjoitetaan sovelluskohtaisiin avaimiin (`BackgroundAccessApplications\<paketti>`:
+   `Disabled=1`, `DisabledByUser=1`; sama asia kuin Asetukset > Sovellukset > Asennetut
+   sovellukset > sovellus > ... > Lisäasetukset > Taustasovellusten käyttöoikeudet = Never).
+   Puuttuvat estolistan avaimet luodaan valmiiksi, jotta esto toimii myös sovelluksilla,
+   joita ei vielä ole asennettu. Tämä toimii sekä Home- että Pro-versiossa eikä piilota
+   Asetuksia. **Store, App Installer (winget), Snipping Tool, Paint ja Terminaali eivät ole
+   listalla.** Estot on tarkoitettu koskemaan **vain tausta-ajoa**, joten sovellusten
+   pitäisi käynnistyä ja toimia etualalla normaalisti. Tätä ei ole vielä varmistettu
+   oikealla Victus-koneella: Start/Search/Shell-, Xbox- ja HP-avaimet ovat uusia, eikä
+   niiden vaikutusta etualakäyttöön ole testattu oikeassa Windowsissa. Käytännössä
+   Xbox-sovellus, Game Bar, Game Pass- ja cloud gaming -taustatoiminnot sekä Xbox Live-
+   / Game Pass -kirjautuminen (Xbox Identity Provider ja Gaming Services) voivat vaatia
+   taustan takaisin; samoin Teamsin ilmoitukset kun sovellus on kiinni, Windows Securityn
+   taustailmoitukset sekä HP:n pikanäppäin-/OMEN-taustatoiminnot voivat lakata.
+   HSA-palvelut ja pikanäppäinajuri jäävät ennalleen. Kehyspaketit ja koodekit eivät ole
+   itsenäisiä sovelluksia: niiden tausta-avaimen pitäisi olla tehoton eikä estää koodekkien
+   käyttöä sovelluksissa. Jos Start-valikko, haku, Xbox-kirjautuminen tai jokin muu lakkaa
+   toimimasta, poista vastaava avain `BackgroundAccessApplications`-avaimesta, aseta
+   sovelluksen Taustasovellusten käyttöoikeudet takaisin (Power optimized / Always) tai aja
+   `RESTORE.ps1` (se palauttaa tausta-avaimet, ei poistettuja sovelluksia). Aiempien versioiden kaikki estänyt asetus
    (`GlobalUserDisabled=1`, `LetAppsRunInBackground=2`, `BackgroundAppGlobalToggle=0`)
    puretaan: globaalit arvot palautetaan salliviksi ja muiden kuin estolistan sovellusten
    `Disabled`/`DisabledByUser` nollataan **vain, jos tällainen vanha tila havaitaan**
    (kertaluonteinen siivous). Sen jälkeen käyttäjän itse tekemiin valintoihin ei enää
-   kosketa. Ilmoituspalveluihin (`WpnService`, `WpnUserService_*`) ei kosketa, jotta Windowsin
-   omat ilmoitukset toimivat. Selainten tausta-ajon estävät niiden omat politiikat (kohta
-   10g). Muut Store-sovellukset (esim. Spotify) saavat käyttää taustaa; voit estää ne itse
-   em. polusta (koskee paketoituja Store-sovelluksia: työpöytäsovellukset kuten Steam ja
-   Discord eivät näy siellä, vaan niiden tausta-ajo estetään sovelluksen omista asetuksista
-   ja käynnistyskohteet Tehtävänhallinnasta). Lisäksi Privacy & security > General -kytkimet
-   on hoidettu (mainos-ID, kieliluettelo `HttpAcceptLanguageOptOut=1`, Start-seuranta,
-   Settings-ehdotukset). Työpöytäohjelmien käynnistystä varten on erikseen Asetukset >
-   Sovellukset > Käynnistys, joka pitää käydä läpi käsin: skripti ei sammuta kaikkia
-   käynnistyskohteita, koska siellä on myös ajureita, HP:n pikanäppäimiä ja oma
+   kosketa. Ilmoituspalveluihin (`WpnService`, `WpnUserService_*`) ei kosketa, jotta
+   Windowsin omat ilmoitukset toimivat. Selainten tausta-ajon estävät niiden omat
+   politiikat (kohta 10g). Muut Store-sovellukset (esim. Spotify) saavat käyttää taustaa;
+   voit estää ne itse em. polusta (koskee paketoituja Store-sovelluksia: työpöytäsovellukset
+   kuten Steam ja Discord eivät näy siellä, vaan niiden tausta-ajo estetään sovelluksen
+   omista asetuksista ja käynnistyskohteet Tehtävänhallinnasta). Lisäksi Privacy & security
+   > General -kytkimet on hoidettu (mainos-ID, kieliluettelo `HttpAcceptLanguageOptOut=1`,
+   Start-seuranta, Settings-ehdotukset). Työpöytäohjelmien käynnistystä varten on erikseen
+   Asetukset > Sovellukset > Käynnistys, joka pitää käydä läpi käsin: skripti ei sammuta
+   kaikkia käynnistyskohteita, koska siellä on myös ajureita, HP:n pikanäppäimiä ja oma
    fan-control-sovellus.
    **Suorituskykyasetukset (system.cpl):** `VisualFXSetting=2` ("Säädä parhaan suorituskyvyn
    mukaan") ja `MinAnimate=0`: käyttöliittymäanimaatiot, varjot ja ikkunoiden animaatiot pois.
@@ -260,8 +290,9 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
    `DisableFileSyncNGSC=1` ja vanha käynnistysmerkintä; henkilökohtaisia tiedostoja ja
    OneDrive-kansiota ei poisteta). `-KeepOneDrive` säilyttää OneDriven.
    **OMEN Gaming Hub, HP:n pikanäppäimet (Hotkey), System Event Utility, HP PC Hardware
-   Diagnostics, Xbox/Game Pass -osat, Store, kuvat, laskin, muistio ja Quick Assist
-   jäävät.**
+   Diagnostics, Xbox/Game Pass -osat, Store, kuvat, laskin, muistio, työ-Teams (MSTeams)
+   ja Quick Assist jäävät asennetuiksi** (nekin estetään vain taustalta, paitsi Store;
+   ks. kohta 10i). Vanha kuluttaja-Teams (`MicrosoftTeams`) poistetaan edelleen.
 9. **Palvelut ja ajastetut tehtävät:** valikoitu lista (42 palvelua: DiagTrack,
    dmwappushservice, MapsBroker, RetailDemo, Fax, PrintNotify, WMPNetworkSvc, RemoteRegistry, SysMain,
    WSearch, PcaSvc, WerSvc, DPS, WdiServiceHost, WdiSystemHost, TrkWks, älykortti- (SCardSvr,
@@ -370,9 +401,11 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
 - **SvcHost-ryhmitys (8 GB)** vähentää prosesseja ja hieman muistinkulutusta, mutta
   heikentää palveluiden virhe-eristystä. Palautuu `RESTORE.ps1`:llä ja vaatii
   uudelleenkäynnistyksen.
-- **Taustasovelluksista estetään vain estolistan turhat sovellukset** (ks. kohta 10i):
-  niiden taustailmoitukset ja taustasynkronointi lakkaavat. Muut Store-sovellukset (Store,
-  Xbox/Game Pass, Kuvat, Kamera, Muistio, Laskin, työ-Teams, Quick Assist ym.) saavat
+- **Taustasovelluksista estetään estolistan sovellukset** (ks. kohta 10i): turhat
+  bloat-sovellukset sekä Xbox/Game Pass -osat, Kuvat, Kamera, Muistio, Laskin,
+  Turvallisuus, Shell, Start, Haku, kehykset, koodekit, Quick Assist, työ-Teams ja HP:n
+  OMEN/Hotkey/System Event Utility/Diagnostics. Estot koskevat vain tausta-ajoa, eivät
+  etualalla käyttöä. Store, App Installer, Snipping Tool, Paint ja Terminaali saavat
   toimia taustalla. Skripti ei aseta `LetAppsRunInBackground`-politiikkaa, joten
   sovelluskohtaiset Taustasovellusten käyttöoikeudet pysyvät näkyvissä Asetuksissa (myös
   Pro-versiossa). Käyttäjän itse estämät sovellukset säilyvät ennallaan seuraavilla
@@ -381,6 +414,9 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
   (kohta 10g) hoitavat selaimet. Käynnistys-
   sovellukset (Asetukset > Sovellukset > Käynnistys) käydään läpi käsin, koska listalla on
   myös ajureita, HP:n pikanäppäimiä ja oma fan-control-sovellus. Palautuu `RESTORE.ps1`:llä.
+- **Ei muuta DNS:ää.** Wi-Fi asetetaan maksimisuorituskykyyn (virransäästö pois AC:lla ja
+  akulla, Selective Suspend/U-APSD/Device Sleep on Disconnect pois, TCP-autotuning
+  normal), mutta DNS-palvelimet, DoH-asetukset ja hosts-tiedosto jäävät ennalleen.
 - Suorituskykyasetukset (paras suorituskyky, `system.cpl`) poistavat animaatiot ja varjot:
   käyttöliittymä on nopeampi, mutta teksti voi näyttää karheammalta, kunnes "Sileät näytön
   reunat" palautetaan Suorituskykyasetuksista. Palautuu `RESTORE.ps1`:llä.
@@ -530,14 +566,18 @@ virransäästön ja TCP-heuristiikan (viimeiset vaativat käynnistyksen uudellee
    tuovat yleensä 0–3 %; suurimmat voitot tulevat muistista, lämpötiloista ja ajureista.
 7. Jos verkkokortin asetukset aiheuttavat ongelmia (esim. Wi-Fi pätkii), aja `RESTORE.ps1`:
    verkkokorttiasetukset palautuvat uudelleenkäynnistyksellä.
-8. **Taustasovellukset:** skripti estää vain estolistan turhat sovellukset (kohta 10i).
-   Tarkista Asetukset > Sovellukset > Asennetut sovellukset > sovellus > ... >
-   Lisäasetukset > Taustasovellusten käyttöoikeudet (esim. Spotify): pidä sallittuna se,
-   mitä oikeasti käytät taustalla, ja estä muut. Tämä valikko on vain paketoiduille
-   Store-sovelluksille; Steam ja Discord eivät näy siellä, joten estä niiden tausta-ajo
-   sovelluksen omista asetuksista. Käyttämättömät käynnistyskohteet: Tehtävänhallinta >
-   Käynnistyssovellukset > Poista käytöstä (jätä HP:n pikanäppäimet, oma fan-control sekä
-   ääni- ja verkkopalvelut).
+8. **Taustasovellukset:** skripti estää estolistan sovellukset taustalta (kohta 10i),
+   mukaan lukien Xbox/Game Pass -osat, Kuvat, Kamera, Muistio, Laskin, Turvallisuus, Shell,
+   Start, Haku, kehykset, koodekit, Quick Assist, työ-Teams ja HP:n OMEN/Hotkey/System
+   Event Utility/Diagnostics. Jos jokin näistä tarvitsee taustatoimintoja (esim. Game Bar
+   tai Teamsin ilmoitukset), aseta sen kohdalla Asetukset > Sovellukset > Asennetut
+   sovellukset > sovellus > ... > Lisäasetukset > Taustasovellusten käyttöoikeudet =
+   Power optimized tai Always, tai aja `RESTORE.ps1`. Tarkista samasta valikosta myös
+   muut paketoidut sovellukset (esim. Spotify): estä ne, joita et halua taustalle. Valikko
+   on vain paketoiduille Store-sovelluksille; Steam ja Discord eivät näy siellä, joten
+   estä niiden tausta-ajo sovelluksen omista asetuksista. Käyttämättömät
+   käynnistyskohteet: Tehtävänhallinta > Käynnistyssovellukset > Poista käytöstä (jätä
+   HP:n pikanäppäimet, oma fan-control sekä ääni- ja verkkopalvelut).
 9. **Näytön virkistystaajuus:** tarkista Asetukset > Näyttö > Lisäasetukset >
    Virkistystaajuus (esim. 144 Hz). Skripti tulostaa `NÄYTÖN TAATUUS` -rivin ja lisää
    käsintyölistalle varoituksen, jos WMI:n mukaan näyttö on pienemmällä taajuudella kuin
@@ -630,7 +670,7 @@ fullscreen optimizations, telemetria- ja bloat-poistot, palvelu- ja tehtävälis
 ## Tarkistukset
 
 Skripti on tarkistettu PowerShellin jäsentimellä (0 virhettä), PSScriptAnalyzerilla
-(0 virhettä; vain tyylihuomautuksia) ja **326 testitarkistuksella** skriptissä
+(0 virhettä; vain tyylihuomautuksia) ja **342 testitarkistuksella** skriptissä
 `Test-Optimize-Victus.ps1` (testattu PowerShell 7.7.1:llä; suunniteltu toimimaan myös
 Windows PowerShell 5.1:ssä; ei muuta konetta).
 Testit kattavat:
@@ -650,19 +690,22 @@ Testit kattavat:
   Copilot-lisäosat, AI Hub, M365 Companions, PC Manager, Widgets-paketit, Whiteboard,
   Network Speed Test, Bing Translator/Travel, 3D Builder, HP AI Experience Center, HP
   Desktop Support Utilities, HP Easy Clean, HP File Viewer, HP Registration, HP Connected
-  Photo; säilytettävät sovellukset kuten Store, Xbox Identity Provider, Quick Assist, HP:n
-  pikanäppäimet, System Event Utility ja HP PC Hardware Diagnostics);
+  Photo; säilytettävät sovellukset kuten Store, Xbox Identity Provider, Quick Assist,
+  työ-Teams (MSTeams), HP:n pikanäppäimet, System Event Utility ja HP PC Hardware
+  Diagnostics; vanha kuluttaja-Teams poistetaan);
 - HP:n telemetriapalveluiden tunnistus ja poisto (`Select-HpTelemetryServices`: Touchpoint/
   Insights Analytics, HP Insights -agentti ja legacy-nimet `HPInsightsAgent`/
   `HPInsightsAnalytics` pois; HSA-/OMEN-palvelut, Windows-palvelut ja duplikaatit eivät)
   sekä silmukka `Set-ServiceStart`in läpi mokitulla `Get-Service`llä (Start=4,
   pysäytys, RESTORE-kirjaus, HSA/Spooler koskematta);
-- taustasovellukset valikoivasti (`Get-BackgroundAppDenyList`: 40+ uniikkia paketin
-  perhenimeä, tunnetut bloat-sovellukset mukana, tärkeät sovellukset kuten Store,
-  Xbox/Game Pass, Kuvat, Kamera, Muistio, Laskin, työ-Teams, Quick Assist, kehykset ja
-  Shell eivät listalla; `Test-BackgroundAppDenied`: tarkka osuma, `!App`-pääte,
-  kirjainkoko, HP:n mainossovellukset `Test-HpBloatApp`-säännöllä, OMEN/Hotkey/Diagnostics
-  eivät esty, tyhjät/nullit; `Select-BackgroundAppEntries`: objektit, merkkijonot,
+- taustasovellukset (`Get-BackgroundAppDenyList`: 80+ uniikkia paketin perhenimeä,
+  tunnetut bloat-sovellukset, Xbox/Game Pass -osat, Kuvat, Kamera, Muistio, Laskin,
+  SecHealthUI, Quick Assist, MSTeams, Shell/Start/Haku, kehyspaketit, koodekit ja HP:n
+  OMEN/Hotkey/System Event Utility/Diagnostics mukana; Store, App Installer, Snipping
+  Tool, Paint ja Terminaali eivät listalla; `Test-BackgroundAppDenied`: tarkka osuma,
+  `!App`-pääte, kirjainkoko, HP:n mainossovellukset `Test-HpBloatApp`-säännöllä, pyydetyt
+  HP-sovellukset estetään, Store/App Installer eivät, tyhjät/nullit;
+  `Select-BackgroundAppEntries`: objektit, merkkijonot,
   duplikaatit, tyhjät/nullit; `Set-BackgroundAppState`: estolistan sovellukset saavat
   `Disabled=1` + `DisabledByUser=1`, aiemmin estetty ei-estolistan sovellus palautetaan
   `0/0`, käyttäjän itse estämä ei-estolistan sovellus säilyy ilman `-ResetNonDenied`-lippua
@@ -712,7 +755,13 @@ Testit kattavat:
   `EnableTransparency=0` ja virkistystaajuuden tarkistus (`CurrentRefreshRate` /
   `MaxRefreshRate`, `NÄYTÖN TAATUUS`, varoitus vain aktiiviselle näytönohjaimelle);
 - `Test-HpBloatApp` suojaa OMEN Gaming Hubin, HP Hotkey -sovelluksen, System Event
-  Utilityn ja HP PC Hardware Diagnosticsin myös taustasovellusestossa.
+  Utilityn ja HP PC Hardware Diagnosticsin debloatilta (poistolta); taustasovellusestossa
+  ne estetään erikseen nimellä estolistassa;
+- Wi-Fi ja verkko: `Get-NicAdvancedTarget` laittaa pois myös `*SelectiveSuspend`,
+  `*uAPSD` ja `*DeviceSleepOnDisconnect` (ja tunnistaa WMM Power Save / valikoiva
+  keskeytys -nimet), jättää moniarvoiset (MIMO Power Save) ennalleen, virtasuunnitelman
+  Wi-Fi:n virransäästö on 0/0 (AC/DC), TCP-autotuning asetetaan normaaliksi eikä DNS:ään
+  kirjoiteta mitään.
 
 **Skriptiä ei ole ajettu oikeassa Windowsissa** tässä kehitysympäristössä, eikä käyttäjän
 koneesta ole `changes.log`-tiedostoa. Siksi ensimmäinen ajo kannattaa tehdä

@@ -313,6 +313,8 @@ Check 'bloat: GamingApp (Xbox) kept' ((Test-BloatAppx 'Microsoft.GamingApp') -eq
 Check 'bloat: XboxGamingOverlay kept' ((Test-BloatAppx 'Microsoft.XboxGamingOverlay') -eq $false)
 Check 'bloat: Photos kept' ((Test-BloatAppx 'Microsoft.Windows.Photos') -eq $false)
 Check 'bloat: Windows Terminal kept' ((Test-BloatAppx 'Microsoft.WindowsTerminal') -eq $false)
+Check 'bloat: work Teams (MSTeams) kept' ((Test-BloatAppx 'MSTeams') -eq $false -and (Test-BloatAppx 'MSTeams_8wekyb3d8bbwe') -eq $false)
+Check 'bloat: old consumer Teams removed' ((Test-BloatAppx 'MicrosoftTeams') -eq $true)
 
 # ---- 6b. Add-NvidiaTelemetryTasks ----
 $taskList = [ordered]@{}
@@ -404,17 +406,31 @@ Check 'bg entries: duplicate/empty/null skipped' ($bgaSel.Count -eq 3)
 Check 'bg entries: empty / null input safe' ((@(Select-BackgroundAppEntries -Keys @()).Count -eq 0) -and (@(Select-BackgroundAppEntries -Keys $null).Count -eq 0))
 
 $bgaDeny = @(Get-BackgroundAppDenyList)
-Check 'bg deny: list has 40+ unique package family names' ($bgaDeny.Count -ge 40 -and @($bgaDeny | Select-Object -Unique).Count -eq $bgaDeny.Count -and @($bgaDeny | Where-Object { $_ -notmatch '_[a-z0-9]{13}$' }).Count -eq 0)
+Check 'bg deny: list has 80+ unique package family names' ($bgaDeny.Count -ge 80 -and @($bgaDeny | Select-Object -Unique).Count -eq $bgaDeny.Count -and @($bgaDeny | Where-Object { $_ -notmatch '_[a-z0-9]{13}$' }).Count -eq 0)
 Check 'bg deny: contains known bloat apps' (($bgaDeny -contains 'Microsoft.BingNews_8wekyb3d8bbwe') -and ($bgaDeny -contains 'Microsoft.WindowsFeedbackHub_8wekyb3d8bbwe') -and ($bgaDeny -contains 'Microsoft.YourPhone_8wekyb3d8bbwe') -and ($bgaDeny -contains 'Microsoft.Copilot_8wekyb3d8bbwe') -and ($bgaDeny -contains 'MicrosoftWindows.Client.WebExperience_cw5n1h2txyewy') -and ($bgaDeny -contains 'Microsoft.XboxApp_8wekyb3d8bbwe') -and ($bgaDeny -contains 'Clipchamp.Clipchamp_yxz26nhyzhsrt'))
-$bgaKeep = @('Microsoft.WindowsStore_8wekyb3d8bbwe', 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe', 'Microsoft.GamingApp_8wekyb3d8bbwe', 'Microsoft.GamingServices_8wekyb3d8bbwe', 'Microsoft.XboxIdentityProvider_8wekyb3d8bbwe', 'Microsoft.XboxGamingOverlay_8wekyb3d8bbwe', 'Microsoft.XboxGameOverlay_8wekyb3d8bbwe', 'Microsoft.Windows.Photos_8wekyb3d8bbwe', 'Microsoft.WindowsCamera_8wekyb3d8bbwe', 'Microsoft.WindowsNotepad_8wekyb3d8bbwe', 'Microsoft.WindowsCalculator_8wekyb3d8bbwe', 'Microsoft.ScreenSketch_8wekyb3d8bbwe', 'Microsoft.Paint_8wekyb3d8bbwe', 'Microsoft.WindowsTerminal_8wekyb3d8bbwe', 'Microsoft.SecHealthUI_8wekyb3d8bbwe', 'Microsoft.Windows.ShellExperienceHost_cw5n1h2txyewy', 'Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy', 'Microsoft.Windows.Search_cw5n1h2txyewy', 'MSTeams_8wekyb3d8bbwe', 'MicrosoftCorporationII.QuickAssist_8wekyb3d8bbwe', 'Microsoft.AV1VideoExtension_8wekyb3d8bbwe', 'Microsoft.VCLibs.140.00_8wekyb3d8bbwe')
+$bgaKeep = @('Microsoft.WindowsStore_8wekyb3d8bbwe', 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe', 'Microsoft.ScreenSketch_8wekyb3d8bbwe', 'Microsoft.Paint_8wekyb3d8bbwe', 'Microsoft.WindowsTerminal_8wekyb3d8bbwe')
 $bgaKeepBad = @($bgaKeep | Where-Object { $bgaDeny -contains $_ })
-Check 'bg deny: essentials not on deny list' ($bgaKeepBad.Count -eq 0)
+Check 'bg deny: Store, App Installer, Snipping Tool, Paint, Terminal not on deny list' ($bgaKeepBad.Count -eq 0)
 if ($bgaKeepBad.Count -gt 0) { Write-Host ('  denied essentials: ' + ($bgaKeepBad -join ', ')) -ForegroundColor Red }
+$bgaMustDeny = @(
+    'Microsoft.GamingApp_8wekyb3d8bbwe', 'Microsoft.GamingServices_8wekyb3d8bbwe', 'Microsoft.XboxIdentityProvider_8wekyb3d8bbwe',
+    'Microsoft.XboxGamingOverlay_8wekyb3d8bbwe', 'Microsoft.XboxGameOverlay_8wekyb3d8bbwe', 'Microsoft.Xbox.TCUI_8wekyb3d8bbwe', 'Microsoft.XboxSpeechToTextOverlay_8wekyb3d8bbwe',
+    'Microsoft.Windows.Photos_8wekyb3d8bbwe', 'Microsoft.WindowsCamera_8wekyb3d8bbwe', 'Microsoft.WindowsNotepad_8wekyb3d8bbwe', 'Microsoft.WindowsCalculator_8wekyb3d8bbwe',
+    'Microsoft.SecHealthUI_8wekyb3d8bbwe', 'MicrosoftCorporationII.QuickAssist_8wekyb3d8bbwe', 'MSTeams_8wekyb3d8bbwe',
+    'Microsoft.Windows.ShellExperienceHost_cw5n1h2txyewy', 'Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy', 'Microsoft.Windows.Search_cw5n1h2txyewy', 'MicrosoftWindows.Client.CBS_cw5n1h2txyewy',
+    'Microsoft.VCLibs.140.00_8wekyb3d8bbwe', 'Microsoft.VCLibs.140.00.UWPDesktop_8wekyb3d8bbwe', 'Microsoft.NET.Native.Framework.2.2_8wekyb3d8bbwe', 'Microsoft.NET.Native.Runtime.2.2_8wekyb3d8bbwe', 'Microsoft.UI.Xaml.2.7_8wekyb3d8bbwe', 'Microsoft.UI.Xaml.2.8_8wekyb3d8bbwe',
+    'Microsoft.AV1VideoExtension_8wekyb3d8bbwe', 'Microsoft.HEVCVideoExtension_8wekyb3d8bbwe', 'Microsoft.HEIFImageExtension_8wekyb3d8bbwe', 'Microsoft.VP9VideoExtensions_8wekyb3d8bbwe', 'Microsoft.WebMediaExtensions_8wekyb3d8bbwe', 'Microsoft.WebpImageExtension_8wekyb3d8bbwe', 'Microsoft.RawImageExtension_8wekyb3d8bbwe', 'Microsoft.MPEG2VideoExtension_8wekyb3d8bbwe',
+    'AD2F1837.OMENCommandCenter_v10z8vjag6ke6', 'AD2F1837.HPHotkey_v10z8vjag6ke6', 'AD2F1837.HPSystemEventUtility_v10z8vjag6ke6', 'AD2F1837.HPPCHardwareDiagnosticsWindows_v10z8vjag6ke6'
+)
+$bgaMustBad = @($bgaMustDeny | Where-Object { -not (Test-BackgroundAppDenied -Name $_ -DenyList $bgaDeny) })
+Check 'bg denied: Xbox/Game Pass, built-in apps, shell/start/search, frameworks, codecs, MSTeams, Quick Assist and HP apps (36)' ($bgaMustDeny.Count -eq 36 -and $bgaMustBad.Count -eq 0)
+if ($bgaMustBad.Count -gt 0) { Write-Host ('  not denied: ' + ($bgaMustBad -join ', ')) -ForegroundColor Red }
 Check 'bg denied: exact deny entry' (Test-BackgroundAppDenied -Name 'Microsoft.BingNews_8wekyb3d8bbwe' -DenyList $bgaDeny)
 Check 'bg denied: !App suffix and case ignored' ((Test-BackgroundAppDenied -Name 'microsoft.bingnews_8wekyb3d8bbwe!App' -DenyList $bgaDeny) -and (Test-BackgroundAppDenied -Name 'MICROSOFT.WINDOWSFEEDBACKHUB_8WEKYB3D8BBWE' -DenyList $bgaDeny))
 Check 'bg denied: HP bloat app denied via Test-HpBloatApp' ((Test-BackgroundAppDenied -Name 'AD2F1837.HPSupportAssistant_v10z8vjag6ke6!App' -DenyList $bgaDeny) -and (Test-BackgroundAppDenied -Name 'AD2F1837.myHP_v10z8vjag6ke6' -DenyList $bgaDeny))
-Check 'bg denied: HP OMEN Gaming Hub / Hotkey / diagnostics / event utility not denied' (-not (Test-BackgroundAppDenied -Name 'AD2F1837.OMENCommandCenter_v10z8vjag6ke6' -DenyList $bgaDeny) -and -not (Test-BackgroundAppDenied -Name 'AD2F1837.HPHotkey_v10z8vjag6ke6' -DenyList $bgaDeny) -and -not (Test-BackgroundAppDenied -Name 'AD2F1837.HPPCHardwareDiagnosticsWindows_v10z8vjag6ke6' -DenyList $bgaDeny) -and -not (Test-BackgroundAppDenied -Name 'AD2F1837.HPSystemEventUtility_v10z8vjag6ke6' -DenyList $bgaDeny))
-Check 'bg denied: essential apps not denied even with !App' (-not (Test-BackgroundAppDenied -Name 'Microsoft.GamingApp_8wekyb3d8bbwe' -DenyList $bgaDeny) -and -not (Test-BackgroundAppDenied -Name 'Microsoft.WindowsStore_8wekyb3d8bbwe!App' -DenyList $bgaDeny) -and -not (Test-BackgroundAppDenied -Name 'MSTeams_8wekyb3d8bbwe' -DenyList $bgaDeny) -and -not (Test-BackgroundAppDenied -Name 'Microsoft.Windows.Photos_8wekyb3d8bbwe' -DenyList $bgaDeny))
+Check 'bg denied: HP OMEN Gaming Hub / Hotkey / System Event Utility / Diagnostics denied even with !App' ((Test-BackgroundAppDenied -Name 'AD2F1837.OMENCommandCenter_v10z8vjag6ke6!App' -DenyList $bgaDeny) -and (Test-BackgroundAppDenied -Name 'AD2F1837.HPHotkey_v10z8vjag6ke6' -DenyList $bgaDeny) -and (Test-BackgroundAppDenied -Name 'AD2F1837.HPSystemEventUtility_v10z8vjag6ke6' -DenyList $bgaDeny) -and (Test-BackgroundAppDenied -Name 'AD2F1837.HPPCHardwareDiagnosticsWindows_v10z8vjag6ke6' -DenyList $bgaDeny))
+Check 'bg denied: requested apps denied with !App suffix' ((Test-BackgroundAppDenied -Name 'Microsoft.GamingApp_8wekyb3d8bbwe!App' -DenyList $bgaDeny) -and (Test-BackgroundAppDenied -Name 'MSTeams_8wekyb3d8bbwe!MSTeams' -DenyList $bgaDeny) -and (Test-BackgroundAppDenied -Name 'Microsoft.Windows.Photos_8wekyb3d8bbwe!App' -DenyList $bgaDeny) -and (Test-BackgroundAppDenied -Name 'Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy!App' -DenyList $bgaDeny))
+Check 'bg denied: Store and App Installer not denied even with !App' (-not (Test-BackgroundAppDenied -Name 'Microsoft.WindowsStore_8wekyb3d8bbwe!App' -DenyList $bgaDeny) -and -not (Test-BackgroundAppDenied -Name 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe!App' -DenyList $bgaDeny))
 Check 'bg denied: empty/unknown/empty-list safe' (-not (Test-BackgroundAppDenied -Name '' -DenyList $bgaDeny) -and -not (Test-BackgroundAppDenied -Name $null -DenyList $bgaDeny) -and -not (Test-BackgroundAppDenied -Name 'Some.UnknownApp_abc' -DenyList $bgaDeny) -and -not (Test-BackgroundAppDenied -Name 'Microsoft.BingNews_8wekyb3d8bbwe' -DenyList @()))
 
 # ---- 6e2. Set-BackgroundAppState (mokit): estä vain estolista, käyttäjän valinnat säilyvät ----
@@ -512,6 +528,11 @@ Check 'nic: EEE off' ((Get-NicAdvancedTarget -Keyword '*EEE' -DisplayName 'Energ
 Check 'nic: RSS on' ((Get-NicAdvancedTarget -Keyword '*RSS' -DisplayName 'Receive Side Scaling' -ValidRegistryValues @('0','1') -CurrentValue '0') -eq 1)
 Check 'nic: multi-value untouched' ($null -eq (Get-NicAdvancedTarget -Keyword '*SpeedDuplex' -DisplayName 'Speed & Duplex' -ValidRegistryValues @('0','1','2','3') -CurrentValue '0'))
 Check 'nic: unrelated untouched' ($null -eq (Get-NicAdvancedTarget -Keyword '*FlowControl' -DisplayName 'Flow Control' -ValidRegistryValues @('0','1') -CurrentValue '0'))
+Check 'nic: Wi-Fi selective suspend off' ((Get-NicAdvancedTarget -Keyword '*SelectiveSuspend' -DisplayName 'Selective Suspend' -ValidRegistryValues @('0','1') -CurrentValue '1') -eq 0)
+Check 'nic: Wi-Fi U-APSD off' ((Get-NicAdvancedTarget -Keyword '*uAPSD' -DisplayName 'U-APSD support' -ValidRegistryValues @('0','1') -CurrentValue '1') -eq 0)
+Check 'nic: Wi-Fi device sleep on disconnect off' ((Get-NicAdvancedTarget -Keyword '*DeviceSleepOnDisconnect' -DisplayName 'Sleep on WoD' -ValidRegistryValues @('0','1') -CurrentValue '1') -eq 0)
+Check 'nic: Wi-Fi power-save by display name (EN/FI)' (((Get-NicAdvancedTarget -Keyword 'Foo' -DisplayName 'WMM Power Save' -ValidRegistryValues @('0','1') -CurrentValue '1') -eq 0) -and ((Get-NicAdvancedTarget -Keyword 'Foo' -DisplayName 'Valikoiva keskeytys' -ValidRegistryValues @('0','1') -CurrentValue '1') -eq 0))
+Check 'nic: MIMO power save (multi-value) untouched' ($null -eq (Get-NicAdvancedTarget -Keyword '*EnableMIMOPowerSaveMode' -DisplayName 'MIMO Power Save Mode' -ValidRegistryValues @('0','1','2','3') -CurrentValue '0'))
 
 # ---- 8. Build-RestoreScript ----
 $script:Backup = Join-Path ([System.IO.Path]::GetTempPath()) 'VictusBackupTest'
@@ -869,6 +890,15 @@ Check 'static: transparency effects off' ($src -match "Themes\\Personalize' -Nam
 Check 'static: refresh rate check present and warns only for active adapter' ($src -match 'CurrentRefreshRate' -and $src -match 'MaxRefreshRate' -and $src -match 'NÄYTÖN TAATUUS' -and $src -match 'Virkistystaajuus' -and $src -match 'CurrentHorizontalResolution -gt 0\) -and \$curHz -lt \$maxHz')
 Check 'static: no stale all-background-apps-off claim in script' (-not ($src -match 'taustasovellukset \(UWP/Store\) pois kaikilta' -or $src -match 'Taustasovellusten esto \(UWP/Store\) koskee kaikkia' -or $src -match 'on estetty kaikilta, myös Microsoftin omilta' -or $src -match 'Taustasovellukset \(UWP/Store\) pois kaikilta'))
 Check 'static: no ForceDeny policy claim left in script text' (-not ($src -match 'ForceDeny-lista') -and -not ($src -match 'ForceDeny -lista') -and -not ($src -match 'per-app ForceDeny'))
+
+# Uusi kierros 5: laajempi taustasovellusesto ja Wi-Fi maksimisuorituskyky.
+Check 'static: deny list includes requested apps (Xbox/Game Pass, built-in, shell/start/search, frameworks, codecs, MSTeams, Quick Assist, HP apps)' ($src -match "'Microsoft\.GamingApp_8wekyb3d8bbwe'" -and $src -match "'Microsoft\.GamingServices_8wekyb3d8bbwe'" -and $src -match "'Microsoft\.XboxGamingOverlay_8wekyb3d8bbwe'" -and $src -match "'Microsoft\.Windows\.Photos_8wekyb3d8bbwe'" -and $src -match "'Microsoft\.WindowsCamera_8wekyb3d8bbwe'" -and $src -match "'Microsoft\.WindowsNotepad_8wekyb3d8bbwe'" -and $src -match "'Microsoft\.WindowsCalculator_8wekyb3d8bbwe'" -and $src -match "'Microsoft\.SecHealthUI_8wekyb3d8bbwe'" -and $src -match "'MicrosoftCorporationII\.QuickAssist_8wekyb3d8bbwe'" -and $src -match "'MSTeams_8wekyb3d8bbwe'" -and $src -match "'Microsoft\.Windows\.ShellExperienceHost_cw5n1h2txyewy'" -and $src -match "'Microsoft\.Windows\.StartMenuExperienceHost_cw5n1h2txyewy'" -and $src -match "'Microsoft\.Windows\.Search_cw5n1h2txyewy'" -and $src -match "'Microsoft\.VCLibs\.140\.00_8wekyb3d8bbwe'" -and $src -match "'Microsoft\.AV1VideoExtension_8wekyb3d8bbwe'" -and $src -match "'AD2F1837\.OMENCommandCenter_v10z8vjag6ke6'" -and $src -match "'AD2F1837\.HPHotkey_v10z8vjag6ke6'" -and $src -match "'AD2F1837\.HPSystemEventUtility_v10z8vjag6ke6'" -and $src -match "'AD2F1837\.HPPCHardwareDiagnosticsWindows_v10z8vjag6ke6'")
+Check 'static: Store and App Installer not on deny list' (-not ($src -match "'Microsoft\.WindowsStore_8wekyb3d8bbwe'") -and -not ($src -match "'Microsoft\.DesktopAppInstaller_8wekyb3d8bbwe'"))
+Check 'static: work Teams (MSTeams) only background-blocked, not removed by debloat' ($src -match "'MSTeams_8wekyb3d8bbwe'") -and -not ($src -match "(?m)^\s*'MSTeams'\s*$")
+Check 'static: Wi-Fi power saving off on AC and DC' ($src -match "12bbebe6-58d6-4636-95bb-3217ef867c1a' -AC 0 -DC 0")
+Check 'static: Wi-Fi power-save keywords off' ($src -match "'\*SelectiveSuspend'" -and $src -match "'\*uAPSD'" -and $src -match "'\*DeviceSleepOnDisconnect'")
+Check 'static: TCP autotuning normal' ($src -match 'netsh int tcp set global autotuninglevel=normal')
+Check 'static: no DNS writes' (-not ($src -match 'Set-DnsClientServerAddress|Set-DnsClientGlobalSetting|netsh\s+(?:interface\s+ip|int\s+ip)[^\r\n]*set\s+dns|Set-DnsServer'))
 
 # ---- Yhteenveto ----
 Write-Host ''
