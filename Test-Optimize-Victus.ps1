@@ -51,7 +51,7 @@ if ($errors.Count -gt 0) {
 $fnNames = @(
     'Write-Log','Get-RegRaw','Test-SecretPath','Format-SafeValue','Get-NicAdvancedTarget','Test-BloatAppx',
     'Build-RestoreScript','Get-ProcessSummary','Get-PowerCfgValue','Set-PowerCfgValue','Test-ModernStandby',
-    'Invoke-CpuBoostCheck','Merge-KeyValueString','Set-DxPreferencePair','Set-PowerOverlayAcValue','Test-OnAc','Add-ValueRestore','Add-NvidiaTelemetryTasks','Select-HpTelemetryServices','Set-ServiceStart','Set-UserServiceTemplate','Initialize-DisplayModeApi','Get-DisplayMaxRateTarget','Set-DisplayMaxRefreshRate','Select-BackgroundAppEntries','Set-BackgroundAppState','Test-HpBloatApp','Get-BackgroundAppDenyList','Test-BackgroundAppDenied','Get-FileSha256Hex','Select-OhmanAsset'
+    'Invoke-CpuBoostCheck','Merge-KeyValueString','Set-DxPreferencePair','Set-PowerOverlayAcValue','Test-OnAc','Add-ValueRestore','Add-NvidiaTelemetryTasks','Select-HpTelemetryServices','Set-ServiceStart','Set-UserServiceTemplate','Initialize-DisplayModeApi','Get-DisplayMaxRateTarget','Set-DisplayMaxRefreshRate','Select-BackgroundAppEntries','Set-BackgroundAppState','Test-HpBloatApp','Get-BackgroundAppDenyList','Test-BackgroundAppDenied','Get-FileSha256Hex','Select-OhmanAsset','Test-BraveInstalled','Test-BraveInstallerSignature','Get-ProcessLimitStatus','Get-ThirdPartyProcessSummary'
 )
 $allFns = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true))
 $dupFns = @($allFns | Group-Object Name | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
@@ -529,6 +529,85 @@ try {
 } finally { Remove-Item -LiteralPath $shaTmp -Force -ErrorAction SilentlyContinue }
 Check 'ohman: Get-FileSha256Hex known vector (abc)' ($shaVal -eq 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
 
+# ---- 6g. Brave: asennuksen tunnistus, allekirjoituksen varmistus, prosessitavoite ja -vihjeet ----
+# Hermeettinen Test-Path-mock: tulokset eivät riipu siitä, onko Brave oikeasti asennettu.
+$script:BraveMockPath = $null
+function Test-Path {
+    param([string]$LiteralPath, [string]$Path)
+    $target = if ($LiteralPath) { $LiteralPath } else { $Path }
+    return [bool]($script:BraveMockPath -and $target -eq $script:BraveMockPath)
+}
+$script:UninstallEntries = @(
+    [pscustomobject]@{ DisplayName = 'Notepad++'; DisplayVersion = '8.8' },
+    [pscustomobject]@{ DisplayName = 'Brave Nightly'; DisplayVersion = '1.0' }
+)
+Check 'brave: nightly-only / unrelated entries are not stable Brave' (-not (Test-BraveInstalled))
+$script:UninstallEntries = @([pscustomobject]@{ DisplayName = 'Brave'; DisplayVersion = '1.101.68' })
+Check 'brave: uninstall entry "Brave" detected' (Test-BraveInstalled)
+$script:UninstallEntries = @([pscustomobject]@{ DisplayName = 'Brave Browser'; DisplayVersion = '1.101.68' })
+Check 'brave: uninstall entry "Brave Browser" detected' (Test-BraveInstalled)
+$script:UninstallEntries = @([pscustomobject]@{ DisplayName = 'Braveheart Tool' }, [pscustomobject]@{ DisplayName = '' }, $null)
+Check 'brave: unrelated / empty / null entries ignored' (-not (Test-BraveInstalled))
+$script:UninstallEntries = @([pscustomobject]@{ DisplayName = 'Notepad++'; DisplayVersion = '8.8' })
+foreach ($bp in @(
+    "$env:ProgramFiles\BraveSoftware\Brave-Browser\Application\brave.exe",
+    "${env:ProgramFiles(x86)}\BraveSoftware\Brave-Browser\Application\brave.exe",
+    "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\Application\brave.exe"
+)) {
+    $script:BraveMockPath = $bp
+    Check ("brave: installed exe path detected ({0})" -f $bp) (Test-BraveInstalled)
+}
+$script:BraveMockPath = $null
+$script:UninstallEntries = @()
+Remove-Item Function:\Test-Path -ErrorAction SilentlyContinue
+
+$script:AuthSigStatus = 'Valid'; $script:AuthSigSubject = 'CN=Brave Software, Inc., O=Brave Software, Inc., L=San Francisco'
+$script:AuthSigThrow = $false
+function Get-AuthenticodeSignature {
+    param([string]$FilePath)
+    if ($script:AuthSigThrow) { throw 'mock signature failure' }
+    return [pscustomobject]@{ Status = $script:AuthSigStatus; SignerCertificate = [pscustomobject]@{ Subject = $script:AuthSigSubject } }
+}
+Check 'brave: valid Brave Software signature accepted' (Test-BraveInstallerSignature -Path 'C:\x\BraveBrowserStandaloneSetup.exe')
+$script:AuthSigSubject = 'CN=Evil Corp, O=Evil Corp'
+Check 'brave: wrong signer rejected' (-not (Test-BraveInstallerSignature -Path 'C:\x\BraveBrowserStandaloneSetup.exe'))
+$script:AuthSigSubject = 'CN=Brave Software, Inc.'
+$script:AuthSigStatus = 'NotSigned'
+Check 'brave: invalid signature status rejected' (-not (Test-BraveInstallerSignature -Path 'C:\x\BraveBrowserStandaloneSetup.exe'))
+$script:AuthSigStatus = 'Valid'; $script:AuthSigThrow = $true
+Check 'brave: signature check error is safe (false)' (-not (Test-BraveInstallerSignature -Path 'C:\x\BraveBrowserStandaloneSetup.exe'))
+$script:AuthSigThrow = $false
+
+$pl52 = Get-ProcessLimitStatus -Summary ([pscustomobject]@{ Count = 52 }) -Limit 80
+Check 'process limit: 52/80 OK' ($pl52.Ok -and $pl52.Over -eq 0 -and $pl52.Count -eq 52 -and $pl52.Limit -eq 80)
+Check 'process limit: exactly 80 OK' ((Get-ProcessLimitStatus -Summary ([pscustomobject]@{ Count = 80 }) -Limit 80).Ok)
+$pl81 = Get-ProcessLimitStatus -Summary ([pscustomobject]@{ Count = 81 }) -Limit 80
+Check 'process limit: 81/80 over by 1 and not OK' (-not $pl81.Ok -and $pl81.Over -eq 1 -and $pl81.Count -eq 81 -and $pl81.Limit -eq 80)
+$pl91 = Get-ProcessLimitStatus -Summary ([pscustomobject]@{ Count = 91 }) -Limit 85
+Check 'process limit: custom limit 85 -> 91 over by 6' (-not $pl91.Ok -and $pl91.Over -eq 6 -and $pl91.Limit -eq 85)
+$plNull = Get-ProcessLimitStatus -Summary $null -Limit 80
+Check 'process limit: null summary safe (0, OK)' ($plNull.Count -eq 0 -and $plNull.Ok -eq $true -and $plNull.Over -eq 0)
+Check 'process limit: invalid limit falls back to 80' ((Get-ProcessLimitStatus -Summary ([pscustomobject]@{ Count = 80 }) -Limit 0).Limit -eq 80)
+
+$script:MockProcs = @(
+    [pscustomobject]@{ ProcessName = 'chrome'; Company = 'Google LLC'; WorkingSet64 = [int64](300MB) }
+    [pscustomobject]@{ ProcessName = 'chrome'; Company = 'Google LLC'; WorkingSet64 = [int64](300MB) }
+    [pscustomobject]@{ ProcessName = 'Discord'; Company = 'Discord Inc.'; WorkingSet64 = [int64](200MB) }
+    [pscustomobject]@{ ProcessName = 'svchost'; Company = 'Microsoft Corporation'; WorkingSet64 = [int64](900MB) }
+    [pscustomobject]@{ ProcessName = 'System'; Company = $null; WorkingSet64 = [int64](1MB) }
+)
+function Get-Process { return $script:MockProcs }
+$tpMixed = Get-ThirdPartyProcessSummary
+Check 'third-party processes: Microsoft and unknown-company skipped, grouped and sorted' ($tpMixed -eq 'chrome x2 (600 MB), Discord x1 (200 MB)')
+$script:MockProcs = @(
+    [pscustomobject]@{ ProcessName = 'svchost'; Company = 'Microsoft Corporation'; WorkingSet64 = [int64](900MB) },
+    [pscustomobject]@{ ProcessName = 'System'; Company = $null; WorkingSet64 = [int64](1MB) }
+)
+Check 'third-party processes: none -> placeholder text' ((Get-ThirdPartyProcessSummary) -match 'ei tunnistettuja kolmannen osapuolen')
+Remove-Item Function:\Get-Process -ErrorAction SilentlyContinue
+$tpReal = Get-ThirdPartyProcessSummary
+Check 'third-party processes: real process list returns a non-empty string' ($tpReal -is [string] -and $tpReal.Length -gt 0)
+
 # ---- 7. Get-NicAdvancedTarget ----
 Check 'nic: EEE off' ((Get-NicAdvancedTarget -Keyword '*EEE' -DisplayName 'Energy Efficient Ethernet' -ValidRegistryValues @('0','1') -CurrentValue '1') -eq 0)
 Check 'nic: RSS on' ((Get-NicAdvancedTarget -Keyword '*RSS' -DisplayName 'Receive Side Scaling' -ValidRegistryValues @('0','1') -CurrentValue '0') -eq 1)
@@ -984,6 +1063,26 @@ Check 'static: display skips interlaced modes with DM_INTERLACED (0x2)' ($src -m
 Check 'static: display preserves orientation and fixed-output scaling' ($src -match 'DM_DISPLAYORIENTATION' -and $src -match 'DM_DISPLAYFIXEDOUTPUT' -and $src -match '0x00000080' -and $src -match '0x20000000')
 Check 'static: display error path adds manual note' ($src -match '(?s)\$dispRes\.Errors\.Count -gt 0.*?ManualNotes\.Add\(')
 Check 'static: display change mentions DRR check' ($src -match 'Dynaaminen virkistystaajuus \(DRR\) -kytkimen, pidä se pois päältä' -and $src -match 'Tarkista, ettei Dynaaminen virkistystaajuus \(DRR\) ole päällä')
+
+# Uusi kierros 7: Brave, Afterburner/Adrenalin/Ohman-varmistus ja prosessitavoite.
+Check 'static: SkipApps mentions Brave' ($src -match 'älä asenna Bravea, MSI Afterburneria')
+Check 'static: MaxProcesses param default 80' ($src -match '\[ValidateRange\(1, 1000\)\]\[int\]\$MaxProcesses = 80')
+Check 'static: Brave install via winget Brave.Brave' ($src -match "Install-WingetApp -Winget \`$winget -Id 'Brave\.Brave' -FriendlyName 'Brave'")
+Check 'static: Brave official fallback download (GitHub latest) with PE + signature + silent' ($src.Contains('https://github.com/brave/brave-browser/releases/latest/download/BraveBrowserStandaloneSetup.exe') -and $src -match 'Test-BraveInstallerSignature -Path \$braveTmp' -and $src -match 'Test-PeFile -Path \$braveTmp' -and $src -match 'Move-Item -LiteralPath \$braveTmp -Destination \$braveExe' -and $src -match 'Start-Process -FilePath \$braveExe -ArgumentList ''/silent'',''/install''' -and $src -match 'foreach \(\$bf in @\(\$braveTmp, \$braveExe\)\)')
+Check 'static: Brave signature must be Valid and Brave Software' ($src -match '\$sig\.Status -ne ''Valid''' -and $src -match 'Brave Software')
+Check 'static: Brave installed only when missing; detection paths + uninstall entry' ($src -match 'if \(Test-BraveInstalled\) \{' -and $src -match 'function Test-BraveInstalled' -and $src -match 'LOCALAPPDATA\\BraveSoftware\\Brave-Browser\\Application\\brave\.exe' -and $src -match '\^Brave\( Browser\)\?\$')
+Check 'static: Brave browser not auto-started' (-not ($src -match 'Start-Process[^\r\n]*brave\.exe'))
+Check 'static: Brave policies (background off, no preload, no metrics)' ($src.Contains("Set-Reg -Path 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave' -Name `$kv.N -Value `$kv.V -Type DWord -Why `$kv.W") -and ($src -match "N = 'NetworkPredictionOptions'; V = 2; W = 'Brave") -and ($src -match "N = 'MetricsReportingEnabled'; V = 0; W = 'Brave") -and ($src -match "N = 'BackgroundModeEnabled'; V = 0; W = 'Brave"))
+Check 'static: Afterburner install still present (winget Guru3D.Afterburner, detection)' ($src.Contains("Install-WingetApp -Winget `$winget -Id 'Guru3D.Afterburner' -FriendlyName 'MSI Afterburner'") -and $src -match 'function Test-AfterburnerInstalled')
+Check 'static: RTSS install still present' ($src.Contains("Install-WingetApp -Winget `$winget -Id 'Guru3D.RTSS' -FriendlyName 'RTSS'"))
+Check 'static: AMD Adrenalin install still present (Auto-Detect + signature check)' ($src -match 'AMD-Software-Adrenalin-AutoDetect\.exe' -and $src -match 'Get-AuthenticodeSignature -FilePath \$amdExe' -and $src -match 'AMD Software: Adrenalin Edition')
+Check 'static: Ohman fan control still downloaded (SHA-256 verified, not auto-started)' ($src -match 'Select-OhmanAsset -Release \$ohRel' -and $src -match 'Invoke-WebRequest -Uri \$ohAsset\.Url' -and $src -match 'Test-PeFile -Path \$ohTmp' -and $src -match 'Ohman EI käynnistynyt automaattisesti')
+Check 'static: NPU, CPU and GPU optimizations still present' ($src -match 'configure --pmode performance' -and $src -match 'Set-PowerCfgValue -Scheme \$scheme -Sub \$subProc' -and $src -match "Name 'HwSchMode' -Value 2" -and $src -match "Set-DxPreferencePair -Name 'DirectXUserGlobalSettings'")
+Check 'static: process limit helper used at start and end' (([regex]::Matches($src, 'Get-ProcessLimitStatus -Summary ')).Count -ge 2)
+Check 'static: over process target lists third-party processes (start, end, manual note)' (([regex]::Matches($src, 'Get-ThirdPartyProcessSummary')).Count -ge 3 -and $src -match 'Suurimmat kolmannen osapuolen prosessit' -and $src -match 'Sulje tarpeettomat taustasovellukset; suurimmat kolmannen osapuolen prosessit')
+Check 'static: start warns over process target; end reports OK/HUOM and manual note' ($src -match 'yli tavoitteen \(enintään' -and $src -match 'Prosessitavoite: \{0\} prosessia \(enintään \{1\}\)' -and $src -match 'Prosessitavoite: \{0\} prosessia, tavoite enintään \{1\}' -and $src -match 'Prosesseja oli ajon lopussa')
+Check 'static: no broad user-process killing added' (-not ($src -match 'Get-Process[^\r\n]*\|\s*Stop-Process') -and -not ($src -match 'Stop-Process[^\r\n]*(chrome|brave|steam|discord)\.exe'))
+Check 'static: header documents Brave, process target and no default-browser change' ($src -match 'Asentaa Brave-selaimen vain' -and $src -match 'prosessitavoitteeseen' -and $src -match 'Ei vaihda oletusselainta')
 
 # ---- Yhteenveto ----
 Write-Host ''

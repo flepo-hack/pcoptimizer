@@ -31,7 +31,7 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
 | Lippu | Vaikutus |
 |---|---|
 | `-AuditOnly` | vain tarkistus: tulostaa mitä tekisi, ei muuta mitään |
-| `-SkipApps` | älä asenna MSI Afterburneria, RTSS:ää tai AMD Adrenalinia äläkä lataa Ohmania |
+| `-SkipApps` | älä asenna Bravea, MSI Afterburneria, RTSS:ää tai AMD Adrenalinia äläkä lataa Ohmania |
 | `-SkipDebloat` | älä poista esiasennettuja turhaohjelmia |
 | `-KeepServices` | älä poista palveluita (WSearch, SysMain, telemetria...) |
 | `-KeepTasks` | älä poista ajastettuja taustatehtäviä |
@@ -40,6 +40,7 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
 | `-DisableHibernate` | hibernaatio pois (vapauttaa hiberfil.sys-tiedoston tilan) |
 | `-DefenderExclusion 'D:\Games'` | yksi pelikansio Defenderin skannauksen ulkopuolelle |
 | `-BoostGameExe 'cs2.exe'` | yhden pelin prioriteetti High (ei Realtime). Täydellä polulla (`'C:\Games\...\peli.exe'`) myös `GpuPreference=2` eli RTX 5050 käyttöön |
+| `-MaxProcesses 80` | prosessimäärän tavoite (oletus 80). Skripti ei tapa käyttäjän ohjelmia; se varoittaa, jos määrä on yli tavoitteen |
 | `-NoRestorePoint` | älä luo Windowsin palautuspistettä |
 
 ## Mitä oletusajo tekee
@@ -135,9 +136,10 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
 5. **"Trim" ja taustakuorma (molemmat merkitykset):**
    - **Taustasovellukset:** Power Throttling pidetään päällä (`PowerThrottlingOff = 0`), joten
      taustalla olevat selaimet ja sovellukset ajetaan EcoQoS-tilassa ja peli saa koneen.
-     Edge ja Chrome eivät jää taustalle eivätkä käynnisty etukäteen; lisäksi
-     verkkosivujen esilataus (network prediction) on pois ja Chrome ei lähetä käyttö- ja
-     kaatumistietoja (selainten omat politiikat). Game Mode lykkää taustatyötä pelin aikana.
+     Edge, Chrome ja Brave eivät jää taustalle eivätkä käynnisty etukäteen; lisäksi
+     verkkosivujen esilataus (network prediction) on pois ja Chrome ja Brave eivät lähetä
+     käyttö- ja kaatumistietoja (selainten omat politiikat). Game Mode lykkää taustatyötä
+     pelin aikana.
    - **SSD TRIM:** varmistetaan `DisableDeleteNotify = 0` ja `fsutil behavior set DisableDeleteNotify 0`,
      ja ajastettu TRIM-tehtävä (`\Microsoft\Windows\Defrag\ScheduledDefrag`) pidetään päällä.
    - Muistin pakkaus ja sivutiedosto tarkistetaan; rikkinäinen sivutiedosto korjataan
@@ -380,15 +382,26 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
      pelitallennus eivät toimi; ilmoitukset, Bluetooth, leikepöytä, kuvakaappaus ja tulostus
      toimivat. Kaikki palautuvat `RESTORE.ps1`:llä (per-user-mallit `.reg`-varmuuskopiosta).
 
-10. **Asennukset:**
+10. **Asennukset (vain jos sovellus puuttuu; oletusselainta ei vaihdeta):**
+    - **Brave-selain:** asennetaan wingetillä (`Brave.Brave`). Jos winget ei ole
+      käytettävissä tai asennus ei vahvistu, skripti lataa Brave Softwaren virallisen
+      asennusohjelman GitHubin uusimmasta julkaisusta (`BraveBrowserStandaloneSetup.exe`),
+      tarkistaa PE-rakenteen ja digitaalisen allekirjoituksen (voimassa ja allekirjoittaja
+      Brave Software) ja ajaa sen hiljaisesti (`/silent /install`). Asennuksen jälkeen
+      tarkistetaan, että Brave löytyy. Asennettuun Braveen kirjoitetaan samat tausta-ajon,
+      esilatauksen ja mittaroinnin politiikat kuin Chromeen (kohta 10g). Bravea ei
+      käynnistetä eikä oletusselainta vaihdeta. Jos asennus epäonnistuu, skripti antaa
+      linkin https://brave.com/download.
     - **MSI Afterburner** + **RTSS** (FPS-näyttö) wingetillä (`Guru3D.Afterburner`,
       `Guru3D.RTSS`). Asennus on hiljainen; jos winget ei ole käytettävissä, skripti kertoo
       sen eikä valehtele onnistumisesta.
-    - **AMD Software: Adrenalin Edition** AMD:n virallisella Auto-Detect-asennusohjelmalla
-      (linkki haetaan AMD:n tukisivulta, tarkistetaan että se on aidolta AMD-osoitteelta,
-      kelvollinen ohjelmatiedosto ja AMD:n digitaalisesti allekirjoittama, ja asennusohjelma
-      ajetaan näkyvissä ikkunassa). Jos tämä ei onnistu, skripti antaa linkin ja HP:n
-      OEM-ohjeen. Asennetuksi katsotaan vasta Adrenalin-ohjauspaneeli, ei pelkkä ajuri.
+    - **AMD Software: Adrenalin Edition** (AMD:n hallintapaneeli) AMD:n virallisella
+      Auto-Detect-asennusohjelmalla (linkki haetaan AMD:n tukisivulta, tarkistetaan että se
+      on aidolta AMD-osoitteelta, kelvollinen ohjelmatiedosto ja AMD:n digitaalisesti
+      allekirjoittama, ja asennusohjelma ajetaan näkyvissä ikkunassa). Jos tämä ei onnistu,
+      skripti antaa linkin ja HP:n OEM-ohjeen. Asennetuksi katsotaan vasta
+      Adrenalin-ohjauspaneeli, ei pelkkä ajuri. Jos koneessa ei tunnisteta AMD-näytönohjainta,
+      kohta ohitetaan.
     - **Ohman (tuuletinohjaus):** skripti lataa `Ohman.exe`-sovelluksen GitHubin virallisesta
       julkaisusta (`P4R1H/ohman`, uusin release) käyttäjän kansioon
       `%LOCALAPPDATA%\Programs\Ohman\Ohman.exe`. Lataus varmistetaan GitHubin julkaisun
@@ -404,8 +417,14 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
     (SystemResponsiveness 0/20, rikottu TRIM, poistettu muistin pakkaus, disabloitu HAGS,
     rikkinäinen sivutiedosto, poistettu kirjoitusvälimuistin tyhjennys, AMD:n C-tilojen estot ym.).
 12. **Yhteenveto ja tarkistus:** laskee oikeat luvut (muutetut, epäonnistuneet, ei tuetut),
-    tulostaa prosessimäärän ja suurimmat muistinkäyttäjät ennen ja jälkeen, listaa
-    epäonnistuneet kohdat erikseen ja kertoo palautusskriptin polun. Loki kirjoitetaan
+    tulostaa prosessimäärän ja suurimmat muistinkäyttäjät ennen ja jälkeen, vertaa
+    prosessimäärää tavoitteeseen (oletus enintään 80, `-MaxProcesses`) ja antaa
+    `[OK - VALMIS]`- tai `[HUOM]`-rivin, listaa epäonnistuneet kohdat erikseen ja kertoo
+    palautusskriptin polun. Skripti ei tapa käyttäjän ohjelmia: prosessitavoite täyttyy
+    poistamalla turhat palvelut, taustasovellukset ja -tehtävät sekä käymällä
+    käynnistyskohteet läpi. Jos määrä on yli tavoitteen, skripti listaa lisäksi suurimmat
+    kolmannen osapuolen (ei-Microsoft) prosessit, jotta näkee mitkä taustasovellukset
+    vievät prosessipaikkoja. Loki kirjoitetaan
     `changes.log`-tiedostoon jo ajon aikana, joten se säilyy myös keskeytyneestä ajosta.
     Verkkokorttien ohjainten hylkäämät asetukset merkitään `[EI TUETA ]` (eivät ole virheitä);
     vain `[EI ONNISTU]` on oikea epäonnistuminen. Kohdassa 1 skripti kertoo myös virtatilan
@@ -421,6 +440,15 @@ Jos PowerShell ei anna ajaa skriptiä: `powershell -ExecutionPolicy Bypass -File
 - Ei poista Defenderiä, palomuuria, UAC:ta, Windows Updatea eikä BitLockeria. Ei estä
   päivityksiä eikä ajureiden päivitystä. `-DefenderExclusion` sulkee vain yhden kansion
   skannauksesta, ja Defender jää päälle.
+- **Ei tapa käyttäjän prosesseja eikä ohjelmia prosessitavoitteen vuoksi.** Prosessitavoite
+  (oletus enintään 80, `-MaxProcesses`) on raportointi- ja muistutusraja: skripti poistaa
+  vain turhat palvelut, taustasovellukset ja -tehtävät. Jos prosesseja on yli tavoitteen,
+  se varoittaa ja neuvoo poistamaan turhat käynnistyskohteet ja sulkemaan taustasovellukset.
+  RTSS ja Afterburner voivat käynnistyä Windowsin mukana omista asetuksistaan.
+- **Ei vaihda oletusselainta eikä muita oletusohjelmia.** Brave asennetaan vain, jos sitä ei
+  ole; MSI Afterburner, RTSS, AMD Software: Adrenalin Edition ja Ohman vain, jos ne
+  puuttuvat. Selaimista Edge, Chrome ja Brave saavat samat tausta-ajon, esilatauksen ja
+  mittaroinnin politiikat (kohta 10g).
 - Ei poista sivutiedostoa (pagefile) eikä muistin pakkausta: 8 GB RAM tarvitsee ne.
 - **VBS / muistin eheys (Core Isolation) sammutetaan oletuksena** (`-KeepVbs` säilyttää). Tämä
   heikentää tietoturvaa ja vaatii uudelleenkäynnistyksen. Skripti ei koske Credential Guardiin,
@@ -563,7 +591,9 @@ virransäästön ja TCP-heuristiikan (viimeiset vaativat käynnistyksen uudellee
   eheys palautuu `.reg`-varmuuskopiosta vasta uudelleenkäynnistyksen jälkeen. Myös uudet
   rekisteriasetukset (taustasovellusten sovelluskohtaiset avaimet, Privacy & security -kytkimet,
   Suorituskykyasetukset) palautuvat `.reg`- tai arvotasoisesta varmuuskopiosta. Ladattua
-  `Ohman.exe`-tiedostoa `RESTORE.ps1` ei poista; poista se käsin, jos et halua sitä.
+  `Ohman.exe`-tiedostoa eikä asennettuja sovelluksia (Brave, MSI Afterburner, RTSS, AMD
+  Software: Adrenalin Edition) `RESTORE.ps1` ei poista; poista ne käsin / Asetuksista, jos
+  et halua niitä.
 
 ## Tietoturva ja lokit
 
@@ -614,6 +644,12 @@ virransäästön ja TCP-heuristiikan (viimeiset vaativat käynnistyksen uudellee
    valinnainen: se antaa tarkan CPU-lämpötilan ja tehorajat (8E5F:n ACPI-anturi voi näyttää
    liian matalaa). Vaihtoehto (asennusohjelma, 8E5F-profiili vahvistettu):
    OmenCore (`github.com/theantipopau/omencore/releases`).
+2f. **Brave ja muut asennukset:** Brave asennettiin vain, jos sitä ei ollut (oletusselainta ei
+   vaihdettu). Myös MSI Afterburner, RTSS, AMD Software: Adrenalin Edition ja Ohman
+   tarkistettiin ja asennettiin vain, jos ne puuttuivat. Jos jokin asennus epäonnistui, se
+   näkyy skriptin `EPÄONNISTUNEET KOHDAT` -listalla. Asenna puuttuvat käsin: Brave
+   (https://brave.com/download), Afterburner/RTSS (`winget install --id Guru3D.Afterburner
+   --exact`, `Guru3D.RTSS`), Adrenalin (https://www.amd.com/en/support/download/drivers.html).
 3. Tarkista **AMD Software: Adrenalin Edition** (jos Auto-Detect ei asentanut, aja se AMD:n
    sivulta tai HP:n tukisivuston OEM-versio). Asenna myös **AMD Chipset Driver** HP:n
    tukisivulta (piirisarja/PSP): se hoitaa Ryzenin virransäästöjä ja vakautta. Ajurit
@@ -652,6 +688,16 @@ virransäästön ja TCP-heuristiikan (viimeiset vaativat käynnistyksen uudellee
    **HP Connection Optimizer (HP Sure Connect):** jos se näkyy Asennetut sovellukset
    -listalla, poista se käsin; se voi hidastaa Wi-Fi-yhteyttä ja vaihdella verkkoja
    automaattisesti.
+10. **Prosessitavoite (enintään 80):** skripti tulostaa prosessimäärän alussa ja lopussa sekä
+    `[OK - VALMIS]`- tai `[HUOM]`-rivin. Se ei tapa käyttäjän ohjelmia. Jos määrä on yli 80,
+    käynnistä kone uudelleen ja aja `-AuditOnly`. Jos määrä on yhä yli tavoitteen, poista
+    turhat     käynnistyskohteet (Tehtävänhallinta > Käynnistyssovellukset tai Asetukset >
+    Sovellukset > Käynnistys) ja sulje turhat taustasovellukset. Jos määrä on yli
+    tavoitteen, skripti listaa suurimmat kolmannen osapuolen prosessit (nimi, kappalemäärä,
+    muisti), joten näet mitkä ohjelmat vievät paikkoja. RTSS ja Afterburner voivat
+    käynnistyä Windowsin mukana omista asetuksistaan (RTSS: Settings > General > Start with
+    Windows; harkitse pois päältä, jos et tarvitse overlayta joka käynnistyksellä). Tavoitetta
+    voi muuttaa: `-MaxProcesses 70`.
 
 ## Tuulettimet ja BIOS: usein kysytyt
 
@@ -707,7 +753,7 @@ tähän skriptiin: **WinUtil** (`ChrisTitusTech/winutil`), **Platinum+ / PLATINU
 **NautilusOptimizer**, **Oneclick**, **PleaseTweakWindows** ja **Project Ronin**.
 Vertailu perustuu repositorioiden julkisiin tweak-listoihin; tarkat tweakit vaihtelevat
 versioittain. Suurin osa on samoja tweakkeja, jotka tämä skripti teki jo (Delivery
-Optimization P2P pois, Edge/Chrome-politiikat, Spotlight pois, Game Mode/DVR, HAGS,
+Optimization P2P pois, Edge/Chrome/Brave-politiikat, Spotlight pois, Game Mode/DVR, HAGS,
 fullscreen optimizations, telemetria- ja bloat-poistot, palvelu- ja tehtävälistat).
 
 **Tästä kierroksesta hyväksytyt ja lisätyt:**
@@ -754,7 +800,7 @@ fullscreen optimizations, telemetria- ja bloat-poistot, palvelu- ja tehtävälis
 ## Tarkistukset
 
 Skripti on tarkistettu PowerShellin jäsentimellä (0 virhettä), PSScriptAnalyzerilla
-(0 virhettä; vain tyylihuomautuksia) ja **388 testitarkistuksella** skriptissä
+(0 virhettä; vain tyylihuomautuksia) ja **426 testitarkistuksella** skriptissä
 `Test-Optimize-Victus.ps1` (testattu PowerShell 7.7.1:llä; suunniteltu toimimaan myös
 Windows PowerShell 5.1:ssä; ei muuta konetta).
 Testit kattavat:
@@ -806,6 +852,16 @@ Testit kattavat:
   `HttpAcceptLanguageOptOut=1`;
 - Ohman-latauksen turvatarkistus (`Select-OhmanAsset`: oikea nimi, virallinen GitHub-URL,
   SHA-256-tiiviste, null-safe; `Get-FileSha256Hex`: tunnettu "abc"-testivektori);
+- Brave-asennuksen turvatarkistus (`Test-BraveInstalled`: kolme asennuspolkua mokitulla
+  `Test-Path`-funktiolla (tulos ei riipu siitä, onko Brave oikeasti asennettu), "Brave"- ja
+  "Brave Browser" -uninstall-merkinnät, Nightly tai muu vastaava ei kelpaa; tyhjät/nullit
+  ohitetaan; `Test-BraveInstallerSignature`: voimassa oleva Brave Software -allekirjoitus
+  hyväksytään, väärä allekirjoittaja, ei-voimassa oleva tila ja virhetilanne hylätään) ja
+  prosessitavoite (`Get-ProcessLimitStatus`: 52/80 OK, tasan 80 OK, 81/80 yli yhdellä,
+  oma raja 85 → 91 yli kuudella, null-turva, virheellinen raja palautuu 80:een;
+  `Get-ThirdPartyProcessSummary`: Microsoft- ja tuntemattoman yrityksen prosessit pois,
+  nimen mukaan ryhmittely ja muistin mukainen järjestys, tyhjä tulos → teksti, oikea
+  prosessilista palauttaa ei-tyhjän merkkijonon);
 - verkkokorttiasetusten valintalogiikka, RESTORE.ps1:n generointi ja jäsennys, mukaan
   lukien `.reg`-importtien syvyysjärjestys (yläavain ennen aliavainta), arvotason palautus
   (2b) ja overlayn palautus (5f);
@@ -817,7 +873,13 @@ Testit kattavat:
   (Defender, palomuuri, Windows Update, BitLocker, Event Log, Xbox, TRIM) eivät ole
   poistolistalla, SvcHost-raja vain 8 GB:n koneille, 8.3-nimet, RTX-asetukset, ei koko
   `Control`-avaimen varmuuskopiota eikä varmuuskopiota salaisuuspolkujen yläavaimista,
-  CRLF + UTF-8 BOM;
+  CRLF + UTF-8 BOM; Brave asennetaan vain puuttuessa (winget `Brave.Brave` tai virallinen
+  GitHub-lataus PE- ja Brave Software -allekirjoitustarkistuksella, `/silent /install`,
+  ei automaattista käynnistystä, Brave-politiikat), Brave/Afterburner/RTSS/Adrenalin/Ohman
+  -asennukset yhä mukana, NPU/CPU/GPU-optimoinnit yhä mukana, prosessitavoite
+  (`-MaxProcesses 80`, `Get-ProcessLimitStatus` alussa ja lopussa, yli tavoitteen myös
+  kolmannen osapuolen prosessilista, ei käyttäjäsovellusten tappamista) ja oletusselainta
+  ei vaihdeta;
 - AC-boost ja core parking: boost-tila Aggressive + politiikka 100 % + EPP 25 % AC:lla,
   core parking 100 % AC:lla (pois) ja 10 % akulla (ei 100 % akulla, ei 10 % AC:lla;
   myös overlay 100 %), arvon tarkistus (`$chkMin`, `$chkEpp`, `$chkCp`) ja varoitukset

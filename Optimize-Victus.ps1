@@ -14,7 +14,7 @@
 
   LIPUT:
     -AuditOnly            ei muuta mitään, tulostaa suunnitelman
-    -SkipApps             älä asenna MSI Afterburneria, RTSS:ää tai AMD Adrenalinia äläkä lataa Ohmania
+    -SkipApps             älä asenna Bravea, MSI Afterburneria, RTSS:ää tai AMD Adrenalinia äläkä lataa Ohmania
     -SkipDebloat          älä poista esiasennettuja turhaohjelmia
     -KeepServices         älä poista palveluita (WSearch, SysMain, telemetria...)
     -KeepTasks            älä poista ajastettuja taustatehtäviä
@@ -23,6 +23,7 @@
     -DisableHibernate     hibernaatio pois (vapauttaa hiberfil.sys-tiedoston tilan, Fast Startup on jo pois)
     -DefenderExclusion 'D:\Games'   yksi pelikansio Defenderin skannauksen ulkopuolelle (Defender jää päälle)
     -BoostGameExe 'cs2.exe'         yhden pelin prioriteetti High (ei Realtime)
+    -MaxProcesses 80                prosessimäärän tavoite (oletus 80); skripti ei tapa käyttäjän ohjelmia
     -NoRestorePoint       älä yritä luoda Windowsin palautuspistettä
 
   MITÄ SKRIPTI TEKEE (oletuksena):
@@ -93,12 +94,15 @@
         OneSettings, FeatureConfig, SQM, NVIDIA NvTm, Settings Sync, Family Safety, puhemallit).
         Defender, palomuuri, Windows Update, BitLocker, Event Log ja SSD:n TRIM-tehtävä
         (ScheduledDefrag) JÄÄVÄT PÄÄLLE.
-    10. Asentaa MSI Afterburnerin (+ RTSS:n FPS-näyttöä varten) wingetillä ja AMD
-        Software: Adrenalin Editionin AMD:n virallisella Auto-Detect-asennusohjelmalla,
-        jos niitä ei vielä ole. Lataa lisäksi Ohman-tuuletinohjauksen (GitHub P4R1H/ohman,
-        SHA-256 vahvistettu) käyttäjän kansioon; sitä ei käynnistetä automaattisesti.
+    10. Asentaa Brave-selaimen vain, jos sitä ei ole (winget Brave.Brave tai virallinen,
+        allekirjoituksella varmistettu asennusohjelma), MSI Afterburnerin (+ RTSS:n
+        FPS-näyttöä varten) wingetillä ja AMD Software: Adrenalin Editionin (AMD:n
+        hallintapaneeli) AMD:n virallisella Auto-Detect-asennusohjelmalla, jos niitä ei
+        vielä ole. Lataa lisäksi Ohman-tuuletinohjauksen (GitHub P4R1H/ohman, SHA-256
+        vahvistettu) käyttäjän kansioon; sitä ei käynnistetä automaattisesti.
     11. Tarkistaa lopussa, tekeekö CPU boostia (lyhyt 2 säikeen kuormitus + Windowsin
-        suorituskykymittari), tulostaa prosessimäärän ja kokoaa epäonnistuneet kohdat
+        suorituskykymittari), tulostaa prosessimäärän ja vertaa sitä prosessitavoitteeseen
+        (oletus enintään 80; -MaxProcesses) sekä kokoaa epäonnistuneet kohdat
         yhteenvedoksi. Loki kirjoitetaan tiedostoon jo ajon aikana. 8 GB RAM:lla
         svchost-palvelut ryhmitetään harvempiin prosesseihin (SvcHostSplitThresholdInKB)
         ja NTFS:n 8.3-lyhytnimet pois.
@@ -188,6 +192,13 @@
       kansioon eikä käynnistetä automaattisesti. MSI Afterburnerin tuuletinohjaus koskee vain
       GPU:ta, ei HP:n CPU-/järjestelmätuuletinta.
     - Ei automaattista Windows- tai ajuripäivitystä eikä BIOS-päivitystä.
+    - EI tapa käyttäjän prosesseja eikä ohjelmia prosessitavoitteen vuoksi. Prosessitavoite
+      (oletus enintään 80) on raportointi- ja muistutusraja: skripti poistaa vain turhat
+      palvelut, taustasovellukset ja -tehtävät. Jos määrä on yli tavoitteen, se varoittaa ja
+      neuvoo käymään käynnistyskohteet läpi ja sulkemaan taustasovellukset.
+    - Ei vaihda oletusselainta eikä muita oletusohjelmia. Brave asennetaan vain, jos sitä ei
+      ole; MSI Afterburner, RTSS, AMD Software: Adrenalin Edition ja Ohman vain, jos ne
+      puuttuvat.
 
   SALAISUUS: Set-Reg ja Backup-RegKey estävät kirjoitukset ja viennin salaisuuspolkuihin
   (SAM, SECURITY, LSA, Credentials, Vault, DPAPI, Cryptography, verkkotunnusavaimet...).
@@ -208,6 +219,7 @@ param(
     [switch]$DisableHibernate,
     [string]$DefenderExclusion = '',
     [string[]]$BoostGameExe = @(),
+    [ValidateRange(1, 1000)][int]$MaxProcesses = 80,
     [switch]$NoRestorePoint
 )
 
@@ -1320,6 +1332,39 @@ function Get-ProcessSummary {
     }
 }
 
+# Vertaa prosessimäärää tavoitteeseen. Palauttaa Count, Limit, Over ja Ok. Tavoite ei tapa
+# käyttäjän ohjelmia: se on raportointia ja muistutus käydä käynnistyskohteet läpi.
+function Get-ProcessLimitStatus {
+    param($Summary, [int]$Limit = 80)
+    if ($Limit -lt 1) { $Limit = 80 }
+    $count = 0
+    if ($Summary) { $count = [int]$Summary.Count }
+    $over = [Math]::Max(0, $count - $Limit)
+    return [pscustomobject]@{ Count = $count; Limit = $Limit; Over = $over; Ok = ($over -eq 0) }
+}
+
+# Listaa käynnissä olevat kolmannen osapuolen ohjelmat (ei-Microsoft, Company tunnettu)
+# nimen ja muistinkäytön mukaan. Vain lukee: auttaa löytämään, mitkä taustasovellukset
+# vievät prosessipaikkoja, jotta tavoitteeseen päästään tappamatta käyttäjän ohjelmia.
+function Get-ThirdPartyProcessSummary {
+    $groups = @{}
+    foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) {
+        try {
+            $co = ''
+            try { $co = [string]$p.Company } catch { }
+            if (-not $co -or $co -match '(?i)Microsoft') { continue }
+            $n = [string]$p.ProcessName
+            if (-not $n) { continue }
+            if (-not $groups.ContainsKey($n)) { $groups[$n] = @{ N = 0; MB = [int64]0 } }
+            $groups[$n].N++
+            try { $groups[$n].MB += [int64]($p.WorkingSet64 / 1MB) } catch { }
+        } catch { }
+    }
+    if ($groups.Count -eq 0) { return '(ei tunnistettuja kolmannen osapuolen prosesseja)' }
+    $items = @($groups.GetEnumerator() | Sort-Object { $_.Value.MB } -Descending | Select-Object -First 10 | ForEach-Object { "{0} x{1} ({2} MB)" -f $_.Key, $_.Value.N, $_.Value.MB })
+    return ($items -join ', ')
+}
+
 # --- CPU-BOOSTITESTI: lyhyt kuormitus ja Windowsin oma suorituskykymittari ------------------
 # % Processor Performance = 100 tarkoittaa perusnopeutta; yli 100 tarkoittaa boostia.
 # Ryzen 5 240: perus 4.3 GHz, max boost 5.0 GHz -> n. 116 % maksimistaan. Testi kuormittaa
@@ -1707,7 +1752,12 @@ try {
 # --- Prosessit ja muistinkäyttö (vain luku) ---
 try {
     $script:ProcStart = Get-ProcessSummary
-    Write-Log ("   PROSESSIT (nyt)    : {0} prosessia, työmuistissa {1} MB. Suurimmat: {2}" -f $script:ProcStart.Count, $script:ProcStart.TotalMB, $script:ProcStart.Top) -Color DarkGray
+    $procStartChk = Get-ProcessLimitStatus -Summary $script:ProcStart -Limit $MaxProcesses
+    Write-Log ("   PROSESSIT (nyt)    : {0} prosessia (tavoite enintään {1}), työmuistissa {2} MB. Suurimmat: {3}" -f $script:ProcStart.Count, $MaxProcesses, $script:ProcStart.TotalMB, $script:ProcStart.Top) -Color DarkGray
+    if (-not $procStartChk.Ok) {
+        Write-Log ("   ==> HUOM: prosesseja on {0}, eli {1} yli tavoitteen (enintään {2}). Skripti ei tapa käyttäjän ohjelmia: se poistaa turhat palvelut, taustasovellukset ja -tehtävät. Käynnistä kone uudelleen ja aja lopuksi -AuditOnly." -f $procStartChk.Count, $procStartChk.Over, $procStartChk.Limit) -Color Yellow
+        Write-Log ("   Suurimmat kolmannen osapuolen prosessit: {0}. Sulje ne, joita et tarvitse." -f (Get-ThirdPartyProcessSummary)) -Color DarkGray
+    }
 } catch { }
 
 # --- Virransuunnitelma, overlay, TRIM, sivutiedosto, bcdedit ---
@@ -3001,6 +3051,15 @@ Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Google\Chrome' -Name 'NetworkPredictionOp
     -Why 'Chrome ei esilataa sivuja taustalla (ei DNS-/yhteysennakointia eikä prerenderöintiä).'
 Set-Reg -Path 'HKLM:\SOFTWARE\Policies\Google\Chrome' -Name 'MetricsReportingEnabled' -Value 0 -Type DWord `
     -Why 'Chrome ei lähetä käyttö- ja kaatumistietoja Googlelle.'
+# Brave (Chromium-pohjainen): samat tausta-ajon, esilatauksen ja mittaroinnin politiikat.
+# Politiikat ovat voimassa, vaikka Brave asennettaisiin vasta tämän jälkeen (kohta 14).
+foreach ($kv in @(
+    @{ N = 'BackgroundModeEnabled'; V = 0; W = 'Brave ei jää taustalle, kun viimeinen ikkuna suljetaan.' }
+    @{ N = 'NetworkPredictionOptions'; V = 2; W = 'Brave ei esilataa sivuja taustalla (ei DNS-/yhteysennakointia eikä prerenderöintiä).' }
+    @{ N = 'MetricsReportingEnabled'; V = 0; W = 'Brave ei lähetä käyttö- ja kaatumistietoja.' }
+)) {
+    Set-Reg -Path 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave' -Name $kv.N -Value $kv.V -Type DWord -Why $kv.W
+}
 Set-Reg -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Communications' -Name 'ConfigureChatAutoInstall' -Value 0 -Type DWord `
     -Why 'Teams/Chat-sovelluksen automaattinen asennus pois.'
 
@@ -3819,7 +3878,7 @@ if ($KeepTasks) {
 }
 
 # ==========================================================================================
-# 14.  OHJELMISTOJEN ASENNUS: MSI AFTERBURNER, RTSS, AMD SOFTWARE: ADRENALIN
+# 14.  OHJELMISTOJEN ASENNUS: BRAVE, MSI AFTERBURNER, RTSS, AMD SOFTWARE: ADRENALIN
 # ==========================================================================================
 Write-Section '14. OHJELMISTOJEN ASENNUS'
 
@@ -3864,6 +3923,29 @@ function Select-OhmanAsset {
     return $null
 }
 
+function Test-BraveInstalled {
+    foreach ($p in @(
+        "$env:ProgramFiles\BraveSoftware\Brave-Browser\Application\brave.exe",
+        "${env:ProgramFiles(x86)}\BraveSoftware\Brave-Browser\Application\brave.exe",
+        "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\Application\brave.exe"
+    )) {
+        if ($p -and (Test-Path -LiteralPath $p)) { return $true }
+    }
+    foreach ($u in @($script:UninstallEntries)) {
+        if ($u -and ([string]$u.DisplayName -match '(?i)^Brave( Browser)?$|BraveSoftware Brave-Browser')) { return $true }
+    }
+    return $false
+}
+# Brave-asennusohjelma kelpaa vain, jos sen digitaalinen allekirjoitus on voimassa ja
+# allekirjoittaja on Brave Software (ei pelkkä tiedostonimi tai URL).
+function Test-BraveInstallerSignature {
+    param([string]$Path)
+    try {
+        $sig = Get-AuthenticodeSignature -FilePath $Path -ErrorAction Stop
+        if ($sig.Status -ne 'Valid' -or -not $sig.SignerCertificate) { return $false }
+        return ([string]$sig.SignerCertificate.Subject -match '(?i)Brave Software')
+    } catch { return $false }
+}
 function Test-AfterburnerInstalled {
     foreach ($p in @("${env:ProgramFiles(x86)}\MSI Afterburner\MSIAfterburner.exe", "$env:ProgramFiles\MSI Afterburner\MSIAfterburner.exe")) {
         if (Test-Path -LiteralPath $p) { return $true }
@@ -3914,7 +3996,7 @@ if ($SkipApps) {
     $winget = Get-WingetPath
     if (-not $winget) {
         Write-Log '   [HUOM] winget ei löytynyt (App Installer). Asenna se Microsoft Storesta.' -Color Yellow
-        Write-Log '   MSI Afterburner käsin: https://www.msi.com/Landing/afterburner/graphics-cards' -Color DarkGray
+        Write-Log '   Brave yritetään silti ladata virallisella asennusohjelmalla; MSI Afterburner käsin: https://www.msi.com/Landing/afterburner/graphics-cards' -Color DarkGray
     }
 
     # --- Ohman (tuuletinohjaus): ladataan käyttäjän kansioon, EI käynnistetä automaattisesti ---
@@ -3955,6 +4037,65 @@ if ($SkipApps) {
     }
     if (-not $AuditOnly -and (Test-Path -LiteralPath $ohExe)) {
         Write-Log '   Vinkki: Ohmanin Settings > Driver > Install (PawnIO) on valinnainen lisäosa; se antaa tarkan CPU-lämpötilan ja tehorajat (8E5F:n ACPI-anturi voi näyttää liian matalaa).' -Color DarkGray
+    }
+
+    # --- Brave (selain): asennetaan vain, jos sitä ei ole. Oletusselainta ei vaihdeta. ---
+    if (Test-BraveInstalled) {
+        Write-Log '   [OK - VALMIS] Brave-selain on jo asennettu.' -Color DarkGray
+    } elseif ($AuditOnly) {
+        Write-Log '   [ASENNETTAISIIN] Brave (winget: Brave.Brave tai virallinen Brave-asennusohjelma)' -Color Green
+    } else {
+        $braveOk = $false
+        $braveHow = ''
+        if ($winget) {
+            Write-Log '   Asennetaan Brave (winget: Brave.Brave)...' -Color Cyan
+            Install-WingetApp -Winget $winget -Id 'Brave.Brave' -FriendlyName 'Brave'
+            $script:UninstallEntries = @(Get-UninstallEntries)
+            if (Test-BraveInstalled) { $braveOk = $true; $braveHow = 'winget' }
+        }
+        if (-not $braveOk) {
+            # Varakeino: Brave Softwaren virallinen asennusohjelma GitHubin uusimmasta julkaisusta.
+            # Tiedosto varmistetaan PE-tarkistuksella ja Brave-allekirjoituksella ennen ajoa.
+            $dlDir = Join-Path $script:RootDir 'Downloads'
+            New-Item -Path $dlDir -ItemType Directory -Force | Out-Null
+            $braveTmp = Join-Path $dlDir 'BraveBrowserStandaloneSetup.exe.download'
+            $braveExe = Join-Path $dlDir 'BraveBrowserStandaloneSetup.exe'
+            try {
+                [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+                Write-Log '   Ladataan Brave-asennusohjelma (virallinen GitHub-julkaisu)...' -Color DarkGray
+                Invoke-WebRequest -Uri 'https://github.com/brave/brave-browser/releases/latest/download/BraveBrowserStandaloneSetup.exe' -OutFile $braveTmp -UseBasicParsing -TimeoutSec 600 -ErrorAction Stop
+                $braveSize = (Get-Item -LiteralPath $braveTmp -ErrorAction Stop).Length
+                if ($braveSize -lt 20MB -or -not (Test-PeFile -Path $braveTmp)) { throw 'ladattu tiedosto ei ole kelvollinen Brave-asennusohjelma' }
+                if (-not (Test-BraveInstallerSignature -Path $braveTmp)) { throw 'ladatun tiedoston allekirjoitus ei täsmää Brave Softwareen' }
+                # Asennusohjelmalle .exe-pääte vasta varmistuksen jälkeen (Start-Process vaatii .exe:n).
+                Move-Item -LiteralPath $braveTmp -Destination $braveExe -Force -ErrorAction Stop
+                Write-Log ("   Ladattu {0:N1} MB (Brave-allekirjoitus vahvistettu). Asennetaan hiljaisesti..." -f ($braveSize / 1MB)) -Color Cyan
+                $braveProc = Start-Process -FilePath $braveExe -ArgumentList '/silent','/install' -PassThru -Wait -ErrorAction Stop
+                Start-Sleep -Seconds 2
+                $script:UninstallEntries = @(Get-UninstallEntries)
+                if (Test-BraveInstalled) {
+                    $braveOk = $true
+                    $braveHow = 'virallinen asennusohjelma'
+                } else {
+                    throw ("asennusohjelman paluukoodi {0}, Bravea ei löytynyt" -f $braveProc.ExitCode)
+                }
+            } catch {
+                Write-Log ("   [HUOM] Brave-asennusohjelman asennus ei onnistunut: {0}" -f $_.Exception.Message) -Color Yellow
+            } finally {
+                # Siivotaan sekä latausjäämä että asennusohjelma aina (ei jätetä 175 MB:n tiedostoa).
+                foreach ($bf in @($braveTmp, $braveExe)) {
+                    if (Test-Path -LiteralPath $bf) { try { Remove-Item -LiteralPath $bf -Force -ErrorAction SilentlyContinue } catch { } }
+                }
+            }
+        }
+        if ($braveOk) {
+            $script:Changed++
+            Write-Log ("   [PÄIVITETTY] Brave asennettu ({0}). Oletusselainta ei vaihdettu." -f $braveHow) -Color Green
+        } else {
+            $script:Failed++
+            Write-Log '   [EI ONNISTU] Braven asennus ei vahvistunut. Asenna käsin: https://brave.com/download' -Color Yellow
+            $script:ManualNotes.Add('Asenna Brave käsin: https://brave.com/download (tai winget install --id Brave.Brave --exact).') | Out-Null
+        }
     }
 
     # --- MSI Afterburner ---
@@ -3998,7 +4139,7 @@ if ($SkipApps) {
     if ($amd.Found) {
         Write-Log ("   [OK - VALMIS] AMD Software: Adrenalin Edition on jo asennettu{0}." -f $(if ($amd.Version) { " (versio $($amd.Version))" } else { '' })) -Color DarkGray
     } elseif (-not $script:HasAmdIgpu) {
-        Write-Log '   AMD:n integroitua grafiikkaa ei tunnistettu - AMD Software ohitettu.' -Color DarkGray
+        Write-Log '   AMD-näytönohjainta ei tunnistettu - AMD Software: Adrenalin Edition ohitettu.' -Color DarkGray
     } elseif ($AuditOnly) {
         Write-Log '   [ASENNETTAISIIN] AMD Software: Adrenalin Edition (AMD Auto-Detect and Install -työkalu)' -Color Green
     } else {
@@ -4101,9 +4242,19 @@ Write-Log ("   Palveluita pois          : {0} | Ajastettuja tehtäviä pois: {1}
 Write-Log ("   Salaisuuspolut estetty   : {0}" -f $script:SecretBlocks) -Color DarkGray
 try {
     $procEnd = Get-ProcessSummary
+    $procEndChk = Get-ProcessLimitStatus -Summary $procEnd -Limit $MaxProcesses
     $procDelta = ''
     if ($script:ProcStart) { $procDelta = " (ennen: {0})" -f $script:ProcStart.Count }
-    Write-Log ("   PROSESSIT (nyt)          : {0}{1}, työmuistissa {2} MB. Suurimmat: {3}" -f $procEnd.Count, $procDelta, $procEnd.TotalMB, $procEnd.Top) -Color White
+    Write-Log ("   PROSESSIT (nyt)          : {0}{1}, tavoite enintään {2}, työmuistissa {3} MB. Suurimmat: {4}" -f $procEnd.Count, $procDelta, $MaxProcesses, $procEnd.TotalMB, $procEnd.Top) -Color White
+    if ($procEndChk.Ok) {
+        Write-Log ("   [OK - VALMIS] Prosessitavoite: {0} prosessia (enintään {1})." -f $procEndChk.Count, $procEndChk.Limit) -Color Green
+    } else {
+        $procHint = Get-ThirdPartyProcessSummary
+        Write-Log ("   [HUOM] Prosessitavoite: {0} prosessia, tavoite enintään {1} (+{2}). Skripti ei tapa käyttäjän ohjelmia. Käynnistä kone uudelleen, poista turhat käynnistyskohteet (Asetukset > Sovellukset > Käynnistys) ja sulje turhat taustasovellukset, sitten aja -AuditOnly ja tarkista määrä." -f $procEndChk.Count, $procEndChk.Limit, $procEndChk.Over) -Color Yellow
+        Write-Log ("   Suurimmat kolmannen osapuolen prosessit: {0}. Sulje ne, joita et tarvitse." -f $procHint) -Color DarkGray
+        $script:ManualNotes.Add(("Prosesseja oli ajon lopussa {0}, tavoite enintään {1}. Käynnistä kone uudelleen ja aja -AuditOnly; jos määrä on yhä yli tavoitteen, poista turhat käynnistyskohteet ja sulje taustasovellukset (myös RTSS/Afterburner voivat käynnistyä Windowsin mukana omista asetuksistaan)." -f $procEndChk.Count, $procEndChk.Limit)) | Out-Null
+        $script:ManualNotes.Add(("Sulje tarpeettomat taustasovellukset; suurimmat kolmannen osapuolen prosessit: {0}." -f $procHint)) | Out-Null
+    }
 } catch { }
 
 if (-not $AuditOnly -and $script:Backup) {
@@ -4146,11 +4297,13 @@ Write-Host '   2b. Virransuunnitelma: HP Victus Ultimate (AC: min 5 %, max 100 %
 Write-Host '   2c. RTX 5050: NVIDIA Control Panel > 3D-asetukset > Virranhallintatila = Suosi enimmäissuorituskykyä; Low Latency Mode = On (kilpapelit Ultra). OMEN Gaming Hub: GPU-tila Discrete/MUX jos tarjolla. Peli täydellä polulla: -BoostGameExe "C:\Games\...\peli.exe" (asettaa myös GpuPreference=2).' -ForegroundColor Gray
 Write-Host '   2d. Näyttö ja NVIDIA App: skripti asettaa suurimman tuetun virkistystaajuuden kiinteäksi (Victus 15: 144 Hz, kohta 3b). Jos jokin peli jää 60 Hz:iin, tarkista Asetukset > Näyttö > Lisäasetukset > Virkistystaajuus. NVIDIA App: Instant Replay / ShadowPlay pois, jos et käytä (vie GPU-tehoa).' -ForegroundColor Gray
 Write-Host '   2e. Tuulettimet: MSI Afterburner säätää vain GPU:n tuuletinta. HP:n CPU-/järjestelmätuuletinta varten Ohman.exe (ladattu kansioon %LOCALAPPDATA%\Programs\Ohman, SHA-256 vahvistettu): aja järjestelmänvalvojana, valitse Max tai käyrä. Älä käytä OMEN Gaming Hubin tuuletinohjausta samaan aikaan. Vaihtoehto: OmenCore.' -ForegroundColor Gray
+Write-Host '   2f. Asennetut sovellukset: Brave asennettiin vain, jos sitä ei ollut (oletusselainta ei vaihdettu). MSI Afterburner, RTSS, AMD Software: Adrenalin Edition ja Ohman tarkistettiin samoin; jos jokin asennus epäonnistui, se näkyy EPÄONNISTUNEET KOHDAT -listalla. Asenna puuttuvat käsin: Brave https://brave.com/download, Afterburner/RTSS wingetillä (Guru3D.Afterburner, Guru3D.RTSS), Adrenalin https://www.amd.com/en/support/download/drivers.html.' -ForegroundColor Gray
 Write-Host '   3. MSI Afterburner: avaa kerran. Säädä OSD RTSS:llä. ÄLÄ flashaa VBIOS:ää. Alivoltitus (Ctrl+F) ja GPU:n tuuletinkäyrä vain käsin ja omalla vastuulla. CPU-/järjestelmätuuletinta Afterburner ei säädä (käytä Ohmania).' -ForegroundColor Gray
 Write-Host '   4. AMD Software (Adrenalin): tarkista että ajuri asentui; Vari-Bright pois päältä jos kuva tummenee akulla.' -ForegroundColor Gray
 Write-Host '   5. 8 GB RAM: lisää toinen 8 GB DDR5-5600 SO-DIMM -> 16 GB dual-channel. Se on tämän koneen suurin yksittäinen parannus. BIOSissa ei ole XMP/EXPO-asetusta: muisti käy JEDEC-profiililla (DDR5-5600), joten älä osta XMP/EXPO-only-muistia.' -ForegroundColor Gray
 Write-Host '   6. Päivitä NVIDIA-ajuri (NVIDIA App / HP), BIOS (hp.com) ja AMD Chipset Driver (HP:n tukisivu) erikseen. Älä aja muita "optimizer"-skriptejä.' -ForegroundColor Gray
 Write-Host '   7. Mittaa ennen/jälkeen: CapFrameX tai Afterburner/RTSS (keskiarvo-FPS, 1 % low, lämmöt).' -ForegroundColor Gray
+Write-Host '   8. Prosessitavoite: käynnistyksen jälkeen Tehtävänhallinta > Suorituskyky näyttää prosessimäärän. Jos se on yli 80, poista turhat käynnistyskohteet (Asetukset > Sovellukset > Käynnistys) ja sulje taustasovellukset; skripti ei tapa käyttäjän ohjelmia. RTSS ja Afterburner voivat käynnistyä Windowsin mukana omista asetuksistaan. Aja sitten -AuditOnly ja tarkista PROSESSIT-rivi.' -ForegroundColor Gray
 Write-Host ''
 Write-Host '  MITÄ EI TEHTY (tarkoituksella):' -ForegroundColor Cyan
 Write-Host '   - SystemResponsiveness = 0: EI. Arvo 0 rajautuu Windowsissa 20:een; käytössä turvallinen 10.' -ForegroundColor Gray
@@ -4159,6 +4312,8 @@ Write-Host '   - Sivutiedosto ja muistin pakkaus: EI poisteta (8 GB RAM tarvitse
 Write-Host '   - VBS / muistin eheys (Core Isolation) sammutettiin oletuksena: TURVALLISUUS HEIKKENEE. -KeepVbs säilyttää.' -ForegroundColor Yellow
 Write-Host '   - Credential Guard, Kernel Shadow Stack, bcdedit (HPET/dynamictick/hypervisorlaunchtype), MPO, DNS, audiodg-boost: EI kosketa.' -ForegroundColor Gray
 Write-Host '   - GPU-ylikellotus, kellolukitus, tehoraja, VBIOS, TdrDelay: EI (kannettavan VBIOS/HP hallitsee; Afterburner käsin).' -ForegroundColor Gray
+Write-Host '   - Prosessitavoite (oletus enintään 80): skripti ei tapa käyttäjän prosesseja eikä ohjelmia. Se poistaa vain turhat palvelut, taustasovellukset ja -tehtävät; yli tavoitteen menevästä määrästä se varoittaa ja neuvoo käymään käynnistyskohteet läpi.' -ForegroundColor Gray
+Write-Host '   - Oletusselainta eikä oletusohjelmia ei vaihdeta. Brave asennetaan vain, jos sitä ei ole; Afterburner, RTSS, Adrenalin ja Ohman vain, jos ne puuttuvat.' -ForegroundColor Gray
 Write-Host '   - NPU: ei ylikelloteta eikä BIOS:ia muuteta. xrt-smi performance -tila on tuettu tapa; NPU:n kellot ja virta tulevat AMD:n ajurista ja firmwaresta.' -ForegroundColor Gray
 Write-Host '   - BIOS-alivoltus ja RAM:n lisäys: käsin (ei skriptattavissa).' -ForegroundColor Gray
 Write-Host '   - BIOS: ei XMP/EXPO-asetusta eikä muistin taajuuden säätöä. HP Victus BIOSissa niitä ei ole; muisti käy JEDEC-profiililla. Tuuletinohjausta ei pakoteta BIOSiin: Ohman on erillinen kolmannen osapuolen sovellus, joka ladataan vain käyttäjän kansioon eikä käynnistetä automaattisesti.' -ForegroundColor Gray
@@ -4168,7 +4323,7 @@ Write-Host '   - Puhelinintegrointi (Phone Link / Cross Device) poistettiin taus
 Write-Host '   - Taustasovellukset: taustalta estetään turhat bloat-/mainossovellukset JA käyttäjän pyynnöstä Xbox/Game Pass -osat, Kuvat, Kamera, Muistio, Laskin, Turvallisuus, Shell, Start, Haku, kehykset, koodekit, Quick Assist, työ-Teams sekä OMEN Gaming Hub, HP Hotkey, System Event Utility ja HP PC Hardware Diagnostics. Estot koskevat vain tausta-ajoa: sovellukset toimivat etualalla, ja Store sekä App Installer saavat toimia taustalla. Globaali kytkin on salliva; aiemman version kaikki estävä säätö puretaan. Estolista on koodissa Get-BackgroundAppDenyList ja selitetty README:ssä. Selainten tausta-ajo estetään erikseen niiden omilla politiikoilla; käynnistys-sovellukset (Asetukset > Sovellukset > Käynnistys) käydään läpi käsin, koska listalla on myös ajureita, HP:n pikanäppäimiä ja oma fan-control-sovellus.' -ForegroundColor Gray
 Write-Host '   - Wi-Fi: virransäästö pois päältä sekä AC:lla että akulla (max suorituskyky aina) ja ajurin sallimat Wi-Fi-virransäästöt (Selective Suspend, U-APSD, Device Sleep on Disconnect) pois. DNS:ään ei kosketa.' -ForegroundColor Gray
 Write-Host '   - Suorituskykyasetukset (paras suorituskyky, system.cpl) poistavat animaatiot ja varjot: käyttöliittymä on nopeampi, mutta teksti voi näyttää karheammalta, kunnes "Sileät näytön reunat" palautetaan Suorituskykyasetuksista. Palautuu RESTORE.ps1:llä.' -ForegroundColor Gray
-Write-Host '   - Ohman (tuuletinohjaus) ladataan käyttäjän kansioon eikä sitä käynnistetä automaattisesti; se on kolmannen osapuolen sovellus (ei HP:n virallinen). Älä käytä OMEN Gaming Hubin tuuletinohjausta samaan aikaan. RESTORE.ps1 ei poista ladattua Ohman.exe-tiedostoa.' -ForegroundColor Gray
+Write-Host '   - Ohman (tuuletinohjaus) ladataan käyttäjän kansioon eikä sitä käynnistetä automaattisesti; se on kolmannen osapuolen sovellus (ei HP:n virallinen). Älä käytä OMEN Gaming Hubin tuuletinohjausta samaan aikaan. RESTORE.ps1 ei poista ladattua Ohman.exe-tiedostoa eikä asennettuja sovelluksia (Brave, Afterburner, RTSS, Adrenalin); poista ne Asetuksista, jos et halua niitä.' -ForegroundColor Gray
 Write-Host '   - Palvelut: 79 tavallista palvelua ja 7 per-user-palvelumallia pois. Verkkolöytö/UPnP (SSDPSRV, upnphost, fdPHost, FDResPub, lltdsvc, WFDSConMgrSvc, NcdAutoSetup) pois -> UPnP/DLNA-laitteet (TV, konsoli), langaton näyttö ja verkkokartan löytö eivät toimi; Wi-Fi, internet, tulostus (Spooler) ja Xbox/Game Pass -palvelut toimivat. WinRM pois -> etähallinta/PowerShell Remoting ei toimi. DsmSvc (Device Setup Manager) jäi päälle, koska Microsoft varoittaa sen haittaavan ajuri-/laiteohjelmien asennusta (laite-metatietojen automaattiasennus on jo estetty politiikalla). Per-user-palvelut (CDP/OneSync/Contact/UserData/BcastDVR/Messaging) pois -> lähijako, puhelinjatkot, posti-/kalenterisynkronointi ja pelitallennus eivät toimi; ilmoitukset, Bluetooth, leikepöytä, kuvakaappaus ja tulostus toimivat. Anturipalvelut (SensorService, SensorDataService, SensrSvc) pois -> automaattinen kierto/kirkkaus ja anturisovellukset eivät toimi. Kaikki palautuvat RESTORE.ps1:llä.' -ForegroundColor Gray
 Write-Host '   - Näyttö: skripti asettaa suurimman tuetun virkistystaajuuden kiinteäksi (Victus 15: 144 Hz) Win32 ChangeDisplaySettingsEx -kutsulla samalla resoluutiolla; RESTORE.ps1 palauttaa aiemman taajuuden (kohta 5g). Dynaamista virkistystaajuutta (DRR) ei kytketä erikseen, koska Windows 11:ssä ei ole tuettua julkista APIa/registryä sille. Jos Asetukset > Näyttö > Lisäasetukset näyttää DRR-kytkimen, pidä se pois päältä.' -ForegroundColor Gray
 Write-Host '   - Sijaintipalvelu (lfsvc) ja aikavyöhykkeen automaattipäivitys (Tzautoupdate) ovat pois: automaattinen aikavyöhyke ja sijaintia pyytävät sovellukset eivät toimi. Paikallinen AI-säntä (WSAIFabricSvc) on pois: Copilot-, Recall- ja Click to Do -toiminnot eivät toimi (selaimen Copilot toimii yhä). InventorySvc, whesvc ja wuqisvc (yhteensopivuus-, diagnostiikka- ja käyttötietokeruu; whesvc hoitaa myös energiansäästöautomaation) ovat pois. Virheraportointi on pois (ei automaattisia kaatumisraportteja); OneSettings-politiikka voi estää joidenkin osien dynaamisen konfiguraation (Pro/Enterprise). RESTORE.ps1 palauttaa nämä.' -ForegroundColor Gray
